@@ -1,0 +1,19 @@
+{#
+  templates/partials/form_errors.html
+
+  Reusable snippet: renders non-field errors for any Django form.
+  Include it at the TOP of a <form> block, before the fields:
+
+      {% include "partials/form_errors.html" %}
+
+  The template receives `form` from its parent context automatically.
+  It shows one red dismissible Bootstrap alert per non-field error.
+#}
+{% if form.non_field_errors %}
+  {% for error in form.non_field_errors %}
+    <div class="alert alert-danger alert-dismissible fade show py-2" role="alert">
+      <i class="bi bi-exclamation-circle me-1"></i> {{ error }}
+      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+  {% endfor %}
+{% endif %}

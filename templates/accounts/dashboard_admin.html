@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Admin Dashboard – MediCare Connect{% endblock %}
+
+{% block content %}
+<div class="d-flex align-items-center mb-4">
+  <i class="bi bi-speedometer2 fs-2 text-primary me-3"></i>
+  <div>
+    <h2 class="mb-0">Welcome, {{ user.get_full_name|default:user.username }}!</h2>
+    <span class="badge bg-danger">{{ user.get_role_display }}</span>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-md-3">
+    <div class="card border-primary shadow-sm h-100">
+      <div class="card-body text-center">
+        <i class="bi bi-person-badge fs-1 text-primary"></i>
+        <h5 class="card-title mt-2">Manage Doctors</h5>
+        <a href="{% url 'doctors:add_doctor' %}" class="btn btn-primary btn-sm">Add Doctor</a>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card border-success shadow-sm h-100">
+      <div class="card-body text-center">
+        <i class="bi bi-people fs-1 text-success"></i>
+        <h5 class="card-title mt-2">All Patients</h5>
+        <a href="#" class="btn btn-success btn-sm disabled">Coming soon</a>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card border-warning shadow-sm h-100">
+      <div class="card-body text-center">
+        <i class="bi bi-receipt-cutoff fs-1 text-warning"></i>
+        <h5 class="card-title mt-2">Billing</h5>
+        <a href="#" class="btn btn-warning btn-sm disabled">Coming soon</a>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card border-secondary shadow-sm h-100">
+      <div class="card-body text-center">
+        <i class="bi bi-shield-lock fs-1 text-secondary"></i>
+        <h5 class="card-title mt-2">Django Admin</h5>
+        <a href="/admin/" class="btn btn-secondary btn-sm">Open</a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

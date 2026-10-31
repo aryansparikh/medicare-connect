@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual environment
+venv/
+.venv/
+env/
+
+# Django
+*.log
+local_settings.py
+db.sqlite3
+media/
+
+# Environment variables — NEVER commit real credentials
+.env
+
+# Trained ML model (regenerate with train_model command)
+prediction/model/model.pkl
+prediction/model/label_encoder.pkl
+
+# macOS
+.DS_Store
+
+# IDE
+.vscode/
+.idea/

@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Patient Dashboard – MediCare Connect{% endblock %}
+
+{% block content %}
+<div class="d-flex align-items-center mb-4">
+  <i class="bi bi-person-heart fs-2 text-primary me-3"></i>
+  <div>
+    <h2 class="mb-0">Welcome, {{ user.get_full_name|default:user.username }}!</h2>
+    <span class="badge bg-primary">{{ user.get_role_display }}</span>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-md-4">
+    <div class="card border-primary shadow-sm h-100">
+      <div class="card-body text-center">
+        <i class="bi bi-calendar-check fs-1 text-primary"></i>
+        <h5 class="card-title mt-2">My Appointments</h5>
+        <p class="card-text text-muted">View and manage your upcoming appointments.</p>
+        <a href="#" class="btn btn-primary btn-sm disabled">Coming soon</a>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="card border-success shadow-sm h-100">
+      <div class="card-body text-center">
+        <i class="bi bi-activity fs-1 text-success"></i>
+        <h5 class="card-title mt-2">Symptom Checker</h5>
+        <p class="card-text text-muted">AI-assisted disease prediction and specialist recommendation.</p>
+        <a href="#" class="btn btn-success btn-sm disabled">Coming soon</a>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="card border-warning shadow-sm h-100">
+      <div class="card-body text-center">
+        <i class="bi bi-receipt fs-1 text-warning"></i>
+        <h5 class="card-title mt-2">My Invoices</h5>
+        <p class="card-text text-muted">View billing history and payment status.</p>
+        <a href="#" class="btn btn-warning btn-sm disabled">Coming soon</a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

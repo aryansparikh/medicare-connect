@@ -1,0 +1,158 @@
+{% extends "base.html" %}
+{% block title %}Add Doctor – MediCare Connect{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-lg-8">
+    <div class="card shadow-sm">
+      <div class="card-header bg-primary text-white d-flex align-items-center">
+        <i class="bi bi-person-plus-fill fs-4 me-2"></i>
+        <h4 class="mb-0">Add New Doctor</h4>
+      </div>
+      <div class="card-body p-4">
+
+        {# Non-field errors rendered with dismissible Bootstrap alert #}
+        {% if form.non_field_errors %}
+          {% for error in form.non_field_errors %}
+            <div class="alert alert-danger alert-dismissible fade show py-2" role="alert">
+              <i class="bi bi-exclamation-circle me-1"></i> {{ error }}
+              <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+            </div>
+          {% endfor %}
+        {% endif %}
+
+        <form method="post" novalidate>
+          {% csrf_token %}
+
+          <h5 class="border-bottom pb-2 mb-3 text-secondary">
+            <i class="bi bi-person-badge me-1"></i> Account Credentials
+          </h5>
+
+          <div class="row">
+            <div class="col-md-6 mb-3">
+              <label for="{{ form.first_name.id_for_label }}" class="form-label fw-semibold">First Name *</label>
+              <input type="text" name="first_name" id="{{ form.first_name.id_for_label }}"
+                     class="form-control {% if form.first_name.errors %}is-invalid{% endif %}"
+                     value="{{ form.first_name.value|default:'' }}" required>
+              {% for error in form.first_name.errors %}
+                <div class="invalid-feedback">{{ error }}</div>
+              {% endfor %}
+            </div>
+
+            <div class="col-md-6 mb-3">
+              <label for="{{ form.last_name.id_for_label }}" class="form-label fw-semibold">Last Name *</label>
+              <input type="text" name="last_name" id="{{ form.last_name.id_for_label }}"
+                     class="form-control {% if form.last_name.errors %}is-invalid{% endif %}"
+                     value="{{ form.last_name.value|default:'' }}" required>
+              {% for error in form.last_name.errors %}
+                <div class="invalid-feedback">{{ error }}</div>
+              {% endfor %}
+            </div>
+
+            <div class="col-md-6 mb-3">
+              <label for="{{ form.username.id_for_label }}" class="form-label fw-semibold">Username *</label>
+              <input type="text" name="username" id="{{ form.username.id_for_label }}"
+                     class="form-control {% if form.username.errors %}is-invalid{% endif %}"
+                     value="{{ form.username.value|default:'' }}" required>
+              {% for error in form.username.errors %}
+                <div class="invalid-feedback">{{ error }}</div>
+              {% endfor %}
+            </div>
+
+            <div class="col-md-6 mb-3">
+              <label for="{{ form.email.id_for_label }}" class="form-label fw-semibold">Email Address *</label>
+              <input type="email" name="email" id="{{ form.email.id_for_label }}"
+                     class="form-control {% if form.email.errors %}is-invalid{% endif %}"
+                     value="{{ form.email.value|default:'' }}" required>
+              {% for error in form.email.errors %}
+                <div class="invalid-feedback">{{ error }}</div>
+              {% endfor %}
+            </div>
+
+            <div class="col-md-12 mb-3">
+              <label for="{{ form.contact_no.id_for_label }}" class="form-label fw-semibold">Contact Number</label>
+              <input type="text" name="contact_no" id="{{ form.contact_no.id_for_label }}"
+                     class="form-control {% if form.contact_no.errors %}is-invalid{% endif %}"
+                     value="{{ form.contact_no.value|default:'' }}">
+              <div class="form-text">Mobile or landline number (optional)</div>
+              {% for error in form.contact_no.errors %}
+                <div class="invalid-feedback">{{ error }}</div>
+              {% endfor %}
+            </div>
+          </div>
+
+          <h5 class="border-bottom pb-2 mb-3 mt-3 text-secondary">
+            <i class="bi bi-briefcase me-1"></i> Professional Information
+          </h5>
+
+          <div class="row">
+            <div class="col-md-6 mb-3">
+              <label for="{{ form.specialization.id_for_label }}" class="form-label fw-semibold">Specialization *</label>
+              <select name="specialization" id="{{ form.specialization.id_for_label }}"
+                      class="form-select {% if form.specialization.errors %}is-invalid{% endif %}" required>
+                {% for choice_val, choice_label in form.specialization.field.choices %}
+                  <option value="{{ choice_val }}" {% if form.specialization.value|stringformat:"s" == choice_val|stringformat:"s" %}selected{% endif %}>
+                    {{ choice_label }}
+                  </option>
+                {% endfor %}
+              </select>
+              {% for error in form.specialization.errors %}
+                <div class="invalid-feedback">{{ error }}</div>
+              {% endfor %}
+            </div>
+
+            <div class="col-md-6 mb-3">
+              <label for="{{ form.qualification.id_for_label }}" class="form-label fw-semibold">Qualification *</label>
+              <input type="text" name="qualification" id="{{ form.qualification.id_for_label }}"
+                     class="form-control {% if form.qualification.errors %}is-invalid{% endif %}"
+                     value="{{ form.qualification.value|default:'' }}"
+                     placeholder="e.g. MBBS, MD, MS" required>
+              {% for error in form.qualification.errors %}
+                <div class="invalid-feedback">{{ error }}</div>
+              {% endfor %}
+            </div>
+
+            <div class="col-md-6 mb-3">
+              <label for="{{ form.consultation_fee.id_for_label }}" class="form-label fw-semibold">Consultation Fee (₹) *</label>
+              <input type="number" step="0.01" min="0" name="consultation_fee" id="{{ form.consultation_fee.id_for_label }}"
+                     class="form-control {% if form.consultation_fee.errors %}is-invalid{% endif %}"
+                     value="{{ form.consultation_fee.value|default:'' }}" required>
+              {% for error in form.consultation_fee.errors %}
+                <div class="invalid-feedback">{{ error }}</div>
+              {% endfor %}
+            </div>
+
+            <div class="col-md-6 mb-3">
+              <label for="{{ form.experience_years.id_for_label }}" class="form-label fw-semibold">Experience (Years) *</label>
+              <input type="number" min="0" name="experience_years" id="{{ form.experience_years.id_for_label }}"
+                     class="form-control {% if form.experience_years.errors %}is-invalid{% endif %}"
+                     value="{{ form.experience_years.value|default:'0' }}" required>
+              {% for error in form.experience_years.errors %}
+                <div class="invalid-feedback">{{ error }}</div>
+              {% endfor %}
+            </div>
+          </div>
+
+          <div class="alert alert-info d-flex align-items-center mt-3" role="alert">
+            <i class="bi bi-info-circle-fill me-2 fs-5"></i>
+            <div>
+              The new account is created as a <strong>Doctor</strong> with <code>is_head_doctor = False</code>.
+              A secure temporary password will be generated, and the doctor will be forced to change it on their first login.
+            </div>
+          </div>
+
+          <div class="d-flex justify-content-between align-items-center mt-4">
+            <a href="{% url 'accounts:dashboard' %}" class="btn btn-outline-secondary">
+              <i class="bi bi-arrow-left me-1"></i> Back to Dashboard
+            </a>
+            <button type="submit" class="btn btn-primary px-4">
+              <i class="bi bi-check-circle me-1"></i> Create Doctor Account
+            </button>
+          </div>
+        </form>
+
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
