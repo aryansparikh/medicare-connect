@@ -38,6 +38,7 @@
               <th>Method</th>
               <th>Transaction ID</th>
               <th>Paid At</th>
+              <th class="text-end">Action</th>
             </tr>
           </thead>
           <tbody>
@@ -78,6 +79,19 @@
                     {{ inv.paid_at|date:"d M Y, h:i A" }}
                   {% else %}
                     —
+                  {% endif %}
+                </td>
+                <td class="text-end">
+                  {% if inv.payment_status == 'unpaid' and inv.appointment.status != 'cancelled' %}
+                    <a href="{% url 'billing:pay' inv.appointment.pk %}" class="btn btn-success btn-sm">
+                      <i class="bi bi-credit-card me-1"></i> Pay now
+                    </a>
+                  {% elif inv.payment_status == 'paid' %}
+                    <a href="{% url 'billing:receipt' inv.appointment.pk %}" class="btn btn-outline-success btn-sm">
+                      <i class="bi bi-receipt me-1"></i> Receipt
+                    </a>
+                  {% else %}
+                    <span class="text-muted small">—</span>
                   {% endif %}
                 </td>
               </tr>

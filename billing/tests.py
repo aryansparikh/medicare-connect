@@ -14,11 +14,14 @@ Tests for Mission 4 & Mission 8A (billing lifecycle):
   - Dashboards and invoice totals exclude void and refunded invoices
 """
 
+import logging
+import re
 from datetime import time, timedelta
 from decimal import Decimal
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
@@ -397,10 +400,10 @@ class BillingTests(TestCase):
         ]:
             f_resp = self.client.get(self.admin_billing_url, {'status': status_val})
             self.assertEqual(f_resp.status_code, 200)
-            self.assertContains(f_resp, f'#{expected_inv.pk}')
+            self.assertContains(f_resp, f'<td class="fw-semibold">#{expected_inv.pk}</td>')
             for other in (inv_unpaid, inv_paid, inv_refunded, inv_void):
                 if other.pk != expected_inv.pk:
-                    self.assertNotContains(f_resp, f'#{other.pk}')
+                    self.assertNotContains(f_resp, f'<td class="fw-semibold">#{other.pk}</td>')
 
         # Dashboards also exclude void and refunded from unpaid counts and revenue
         admin_dash = self.client.get(reverse('accounts:dashboard_admin'))
@@ -483,3 +486,335 @@ class BillingTests(TestCase):
         self.assertContains(void_resp, 'Cannot mark a void invoice as paid.')
         inv_void.refresh_from_db()
         self.assertEqual(inv_void.payment_status, Billing.VOID)
+
+
+# ── Mission 8B: Simulated Payment Gateway Tests ───────────────────────────────
+
+class SimulatedPaymentGatewayTests(TestCase):
+    """
+    Tests for Mission 8B:
+      - Consultation fee visible before confirming on booking page
+      - 'Pay now' & 'Pay later at the clinic' shown on confirmation & My Appointments
+      - Gateway checkout page shows order summary, red demo banner, 4 tabs, no name attrs on card/UPI/bank inputs
+      - Success marks paid once with method, TXN + 10 digits, and paid_at, then shows printable receipt
+      - Failure leaves unpaid and shows Payment failed page with Try again & Pay later at the clinic
+      - Another patient gets 403; doctor/admin gets 403
+      - Double payment is blocked; already-paid redirects to receipt
+      - Cancelled / void / refunded appointments cannot be paid
+      - Amount comes only from Billing record (ignores forged amount)
+      - CSRF protection is enforced
+      - No card or UPI value ever reaches database or logs
+    """
+
+    def setUp(self):
+        self.spec, _ = Specialization.objects.get_or_create(name='Cardiologist')
+        self.patient_user1 = User.objects.create_user(
+            username='pay_pat1', password='Password123!',
+            first_name='Aarav', last_name='Patel', role=User.PATIENT,
+        )
+        self.patient1 = Patient.objects.create(user=self.patient_user1, age=30, gender='M')
+
+        self.patient_user2 = User.objects.create_user(
+            username='pay_pat2', password='Password123!',
+            first_name='Diya', last_name='Mehta', role=User.PATIENT,
+        )
+        self.patient2 = Patient.objects.create(user=self.patient_user2, age=27, gender='F')
+
+        self.doc_user = User.objects.create_user(
+            username='pay_doc1', password='Password123!',
+            first_name='Arvind', last_name='Rathod', role=User.DOCTOR,
+        )
+        self.doctor = Doctor.objects.create(
+            user=self.doc_user,
+            specialization=self.spec,
+            qualification='MBBS, MD',
+            consultation_fee=Decimal('750.00'),
+        )
+        self.admin_user = User.objects.create_user(
+            username='pay_admin', password='Password123!', role=User.ADMIN,
+        )
+
+        self.future_date = timezone.localtime(timezone.now()).date() + timedelta(days=3)
+        Availability.objects.create(
+            doctor=self.doctor,
+            day_of_week=self.future_date.weekday(),
+            start_time=time(9, 0),
+            end_time=time(13, 0),
+        )
+
+        self.appt = book_appointment(self.patient1, self.doctor, self.future_date, time(9, 30))
+        self.invoice = Billing.objects.get(appointment=self.appt)
+
+        self.pay_url = reverse('billing:pay', args=[self.appt.pk])
+        self.receipt_url = reverse('billing:receipt', args=[self.appt.pk])
+        self.failed_url = reverse('billing:failed', args=[self.appt.pk])
+        self.login_url = reverse('accounts:login')
+
+    def test_booking_confirmation_and_my_appointments_show_fee_and_pay_options(self):
+        """Booking page displays consultation fee; confirmation and My Appointments show Pay now & Pay later."""
+        self.client.force_login(self.patient_user1)
+
+        # Booking page before confirming shows doctor's consultation fee
+        book_resp = self.client.get(reverse('appointments:book'), {
+            'specialization': self.spec.pk,
+            'doctor': self.doctor.pk,
+            'date': self.future_date.isoformat(),
+        })
+        self.assertEqual(book_resp.status_code, 200)
+        self.assertContains(book_resp, '750.00')
+        self.assertContains(book_resp, 'Confirm Booking')
+
+        # Confirmation page shows Pay now and Pay later at the clinic
+        confirm_resp = self.client.get(reverse('appointments:confirmation', args=[self.appt.pk]))
+        self.assertEqual(confirm_resp.status_code, 200)
+        self.assertContains(confirm_resp, self.pay_url)
+        self.assertContains(confirm_resp, 'Pay now')
+        self.assertContains(confirm_resp, 'Pay later at the clinic')
+
+        # My Appointments page shows Pay now and Pay later at the clinic for unpaid appointment
+        my_resp = self.client.get(reverse('appointments:patient_list'))
+        self.assertEqual(my_resp.status_code, 200)
+        self.assertContains(my_resp, self.pay_url)
+        self.assertContains(my_resp, 'Pay now')
+        self.assertContains(my_resp, 'Pay later at the clinic')
+
+    def test_checkout_page_layout_banner_tabs_and_no_name_attributes_on_sensitive_inputs(self):
+        """Checkout displays order summary, red demo banner, 4 tabs, and zero name attrs on card/UPI/bank inputs."""
+        self.client.force_login(self.patient_user1)
+        resp = self.client.get(self.pay_url)
+        self.assertEqual(resp.status_code, 200)
+
+        # Left side order summary
+        self.assertContains(resp, settings.CLINIC_INFO['name'])
+        self.assertContains(resp, self.doctor.display_name)
+        self.assertContains(resp, 'Cardiologist')
+        self.assertContains(resp, '750.00')
+
+        # Right side demo warning banner and 4 tabs
+        self.assertContains(
+            resp,
+            'DEMO PAYMENT GATEWAY. No real money is charged. Do not enter real card details.',
+        )
+        self.assertContains(resp, 'UPI')
+        self.assertContains(resp, 'Card')
+        self.assertContains(resp, 'Net banking')
+        self.assertContains(resp, 'Wallet')
+        self.assertContains(resp, 'Pay ₹750.00')
+
+        # Ensure sensitive tab inputs inside #paymentMethodTabContent have NO name attribute
+        html = resp.content.decode()
+        tab_section_match = re.search(
+            r'id="paymentMethodTabContent"(.*?)name="demo_outcome"',
+            html,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(tab_section_match)
+        tab_section = tab_section_match.group(1)
+        self.assertNotIn('name=', tab_section)
+
+    def test_payment_success_marks_paid_once_and_shows_printable_receipt(self):
+        """Successful payment sets paid status, method, TXN+10 digits, paid_at, and shows receipt."""
+        self.client.force_login(self.patient_user1)
+        resp = self.client.post(
+            self.pay_url,
+            {'payment_method': Billing.UPI, 'demo_outcome': 'success'},
+        )
+        self.assertRedirects(resp, self.receipt_url)
+
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.payment_status, Billing.PAID)
+        self.assertEqual(self.invoice.payment_method, Billing.UPI)
+        self.assertRegex(self.invoice.transaction_id, r'^TXN\d{10}$')
+        self.assertIsNotNone(self.invoice.paid_at)
+        self.assertEqual(self.invoice.amount, Decimal('750.00'))
+
+        # Receipt page content
+        receipt_resp = self.client.get(self.receipt_url)
+        self.assertEqual(receipt_resp.status_code, 200)
+        self.assertContains(receipt_resp, self.invoice.transaction_id)
+        self.assertContains(receipt_resp, '750.00')
+        self.assertContains(receipt_resp, 'UPI')
+        self.assertContains(receipt_resp, self.doctor.display_name)
+        self.assertContains(receipt_resp, 'Print receipt')
+        self.assertContains(receipt_resp, 'Back to dashboard')
+
+    def test_payment_failure_leaves_invoice_unpaid_and_shows_failed_page(self):
+        """Failure demo outcome keeps invoice unpaid and renders Try again / Pay later buttons."""
+        self.client.force_login(self.patient_user1)
+        resp = self.client.post(
+            self.pay_url,
+            {'payment_method': Billing.CARD, 'demo_outcome': 'failure'},
+        )
+        self.assertRedirects(resp, self.failed_url)
+
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.payment_status, Billing.UNPAID)
+        self.assertEqual(self.invoice.payment_method, '')
+        self.assertEqual(self.invoice.transaction_id, '')
+        self.assertIsNone(self.invoice.paid_at)
+
+        failed_resp = self.client.get(self.failed_url)
+        self.assertEqual(failed_resp.status_code, 200)
+        self.assertContains(failed_resp, 'Payment failed')
+        self.assertContains(failed_resp, 'Try again')
+        self.assertContains(failed_resp, 'Pay later at the clinic')
+        self.assertContains(failed_resp, self.pay_url)
+
+    def test_access_control_another_patient_doctor_and_admin_get_403(self):
+        """Only owning patient can open pay/receipt/failed; another patient, doctor, or admin gets 403."""
+        # Anonymous redirects to login
+        for url in (self.pay_url, self.receipt_url, self.failed_url):
+            anon = self.client.get(url)
+            self.assertRedirects(anon, f'{self.login_url}?next={url}', fetch_redirect_response=False)
+
+        # Another patient gets 403
+        self.client.force_login(self.patient_user2)
+        self.assertEqual(self.client.get(self.pay_url).status_code, 403)
+        self.assertEqual(
+            self.client.post(self.pay_url, {'payment_method': 'upi', 'demo_outcome': 'success'}).status_code,
+            403,
+        )
+        self.assertEqual(self.client.get(self.receipt_url).status_code, 403)
+        self.assertEqual(self.client.get(self.failed_url).status_code, 403)
+
+        # Doctor gets 403
+        self.client.force_login(self.doc_user)
+        self.assertEqual(self.client.get(self.pay_url).status_code, 403)
+        self.assertEqual(
+            self.client.post(self.pay_url, {'payment_method': 'upi', 'demo_outcome': 'success'}).status_code,
+            403,
+        )
+
+        # Admin gets 403
+        self.client.force_login(self.admin_user)
+        self.assertEqual(self.client.get(self.pay_url).status_code, 403)
+        self.assertEqual(
+            self.client.post(self.pay_url, {'payment_method': 'upi', 'demo_outcome': 'success'}).status_code,
+            403,
+        )
+
+        # Invoice remained unpaid
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.payment_status, Billing.UNPAID)
+
+    def test_double_payment_is_blocked_and_redirects_to_receipt(self):
+        """Already-paid invoice redirects to receipt on GET/POST and preserves original TXN/method/paid_at."""
+        self.client.force_login(self.patient_user1)
+        self.client.post(self.pay_url, {'payment_method': Billing.NETBANKING, 'demo_outcome': 'success'})
+        self.invoice.refresh_from_db()
+        orig_txn = self.invoice.transaction_id
+        orig_paid_at = self.invoice.paid_at
+
+        # GET on pay URL redirects to receipt
+        get_resp = self.client.get(self.pay_url)
+        self.assertRedirects(get_resp, self.receipt_url)
+
+        # Second POST attempt does not overwrite payment_method, transaction_id, or paid_at
+        post_resp = self.client.post(
+            self.pay_url,
+            {'payment_method': Billing.WALLET, 'demo_outcome': 'success'},
+        )
+        self.assertRedirects(post_resp, self.receipt_url)
+
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.payment_status, Billing.PAID)
+        self.assertEqual(self.invoice.payment_method, Billing.NETBANKING)
+        self.assertEqual(self.invoice.transaction_id, orig_txn)
+        self.assertEqual(self.invoice.paid_at, orig_paid_at)
+
+    def test_cancelled_appointment_and_void_or_refunded_invoice_cannot_be_paid(self):
+        """Cancelled appointments (and void/refunded invoices) cannot be paid."""
+        self.client.force_login(self.patient_user1)
+        self.client.post(reverse('appointments:patient_cancel', args=[self.appt.pk]))
+
+        self.appt.refresh_from_db()
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.appt.status, Appointment.CANCELLED)
+        self.assertEqual(self.invoice.payment_status, Billing.VOID)
+
+        # Attempt GET and POST to pay URL -> redirected with error, status still void
+        get_resp = self.client.get(self.pay_url, follow=True)
+        self.assertRedirects(get_resp, reverse('billing:patient_list'))
+        self.assertContains(get_resp, 'Cancelled appointments cannot be paid.')
+
+        post_resp = self.client.post(
+            self.pay_url,
+            {'payment_method': Billing.UPI, 'demo_outcome': 'success'},
+            follow=True,
+        )
+        self.assertRedirects(post_resp, reverse('billing:patient_list'))
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.payment_status, Billing.VOID)
+
+        # Also test a refunded invoice on a non-cancelled edge case directly
+        appt2 = book_appointment(self.patient1, self.doctor, self.future_date, time(10, 0))
+        inv2 = Billing.objects.get(appointment=appt2)
+        inv2.payment_status = Billing.REFUNDED
+        inv2.save(update_fields=['payment_status'])
+
+        ref_resp = self.client.post(
+            reverse('billing:pay', args=[appt2.pk]),
+            {'payment_method': Billing.CARD, 'demo_outcome': 'success'},
+            follow=True,
+        )
+        self.assertRedirects(ref_resp, reverse('billing:patient_list'))
+        inv2.refresh_from_db()
+        self.assertEqual(inv2.payment_status, Billing.REFUNDED)
+
+    def test_server_uses_billing_amount_only_and_enforces_csrf(self):
+        """Tampered amount in POST is ignored; CSRF protection is enforced."""
+        self.client.force_login(self.patient_user1)
+        self.client.post(
+            self.pay_url,
+            {
+                'payment_method': Billing.CARD,
+                'demo_outcome':   'success',
+                'amount':         '1.00',  # forged amount must be ignored
+            },
+        )
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.payment_status, Billing.PAID)
+        self.assertEqual(self.invoice.amount, Decimal('750.00'))
+
+        # CSRF check enforcement
+        appt2 = book_appointment(self.patient1, self.doctor, self.future_date, time(10, 30))
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.force_login(self.patient_user1)
+        csrf_resp = csrf_client.post(
+            reverse('billing:pay', args=[appt2.pk]),
+            {'payment_method': Billing.UPI, 'demo_outcome': 'success'},
+        )
+        self.assertEqual(csrf_resp.status_code, 403)
+        self.assertEqual(Billing.objects.get(appointment=appt2).payment_status, Billing.UNPAID)
+
+    def test_no_card_or_upi_value_reaches_database_or_logs(self):
+        """Sensitive card/UPI strings never enter database records or application logs."""
+        secret_card = '4532998877665544'
+        secret_upi = 'secret.user@okicici'
+
+        self.client.force_login(self.patient_user1)
+        with self.assertLogs('django', level=logging.INFO) as log_cm:
+            # Log a sentinel so assertLogs passes even if Django logs nothing extra
+            logging.getLogger('django').info('Payment flow start')
+            self.client.post(
+                self.pay_url,
+                {
+                    'payment_method': Billing.CARD,
+                    'demo_outcome':   'success',
+                    'card_number':    secret_card,
+                    'upi_id':         secret_upi,
+                },
+            )
+
+        self.invoice.refresh_from_db()
+        # Neither secret card nor secret UPI exists in any Billing field
+        for field in ('payment_status', 'payment_method', 'transaction_id'):
+            val = str(getattr(self.invoice, field))
+            self.assertNotIn(secret_card, val)
+            self.assertNotIn(secret_upi, val)
+
+        # Neither secret exists in any captured log line
+        combined_logs = '\n'.join(log_cm.output)
+        self.assertNotIn(secret_card, combined_logs)
+        self.assertNotIn(secret_upi, combined_logs)
+

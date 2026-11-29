@@ -146,7 +146,7 @@ def booking_confirmation_view(request, pk):
     patient, _ = Patient.objects.get_or_create(user=request.user)
     appointment = get_object_or_404(
         Appointment.objects.select_related(
-            'doctor__user', 'doctor__specialization', 'patient__user'
+            'doctor__user', 'doctor__specialization', 'patient__user', 'billing'
         ),
         pk=pk,
         patient=patient,
@@ -166,7 +166,7 @@ def patient_appointments_view(request):
     )
 
     qs = Appointment.objects.filter(patient=patient).select_related(
-        'doctor__user', 'doctor__specialization'
+        'doctor__user', 'doctor__specialization', 'billing'
     )
     upcoming_appointments = qs.filter(upcoming_filter).order_by('appt_date', 'time_slot')
     past_appointments     = qs.exclude(upcoming_filter).order_by('-appt_date', '-time_slot')

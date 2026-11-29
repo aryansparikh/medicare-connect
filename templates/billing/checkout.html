@@ -1,0 +1,303 @@
+{% extends "base.html" %}
+{% block title %}Payment Checkout – MediCare Connect{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-lg-10">
+
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+      <div>
+        <h2 class="mb-0">
+          <i class="bi bi-shield-lock me-2 text-primary"></i>Consultation Payment
+        </h2>
+        <p class="text-muted mb-0">Complete your appointment payment safely.</p>
+      </div>
+      <a href="{% url 'appointments:patient_list' %}" class="btn btn-outline-secondary btn-sm">
+        <i class="bi bi-arrow-left me-1"></i> Back to Appointments
+      </a>
+    </div>
+
+    <div class="row g-4">
+      {# ── Left Side: Order Summary ── #}
+      <div class="col-lg-5">
+        <div class="card shadow-sm h-100">
+          <div class="card-header bg-primary text-white py-3">
+            <h5 class="mb-0"><i class="bi bi-receipt me-2"></i>Order Summary</h5>
+          </div>
+          <div class="card-body p-4 d-flex flex-column">
+            <div class="mb-3 pb-3 border-bottom">
+              <div class="text-muted small text-uppercase fw-semibold">Clinic</div>
+              <div class="fw-bold fs-6 text-dark">
+                {{ clinic_info.name|default:"MediCare Connect Healthcare Center" }}
+              </div>
+            </div>
+
+            <ul class="list-group list-group-flush mb-4">
+              <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
+                <span class="text-muted">Doctor</span>
+                <span class="fw-semibold text-end">{{ appointment.doctor.display_name }}</span>
+              </li>
+              <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
+                <span class="text-muted">Specialization</span>
+                <span class="badge bg-primary-subtle text-primary border border-primary">
+                  {{ appointment.doctor.specialization.name }}
+                </span>
+              </li>
+              <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
+                <span class="text-muted">Date</span>
+                <span class="fw-semibold">{{ appointment.appt_date|date:"D, d M Y" }}</span>
+              </li>
+              <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
+                <span class="text-muted">Time</span>
+                <span class="fw-semibold">{{ appointment.time_slot|time:"h:i A" }}</span>
+              </li>
+              <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
+                <span class="text-muted">Consultation Fee</span>
+                <span class="fw-semibold">₹{{ invoice.amount }}</span>
+              </li>
+            </ul>
+
+            <div class="mt-auto bg-light rounded border p-3 d-flex justify-content-between align-items-center">
+              <span class="fw-bold text-dark fs-6">Total Payable</span>
+              <span class="fw-bold text-success fs-4">₹{{ invoice.amount }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {# ── Right Side: Demo Payment Gateway ── #}
+      <div class="col-lg-7">
+        <div class="card shadow-sm">
+          <div class="card-body p-4">
+
+            {# Mandatory Red-Bordered Demo Banner #}
+            <div class="border border-2 border-danger bg-danger-subtle text-danger-emphasis rounded p-3 mb-4" role="alert">
+              <div class="d-flex align-items-start gap-2">
+                <i class="bi bi-exclamation-octagon-fill fs-5 text-danger flex-shrink-0"></i>
+                <div class="fw-semibold small">
+                  DEMO PAYMENT GATEWAY. No real money is charged. Do not enter real card details.
+                </div>
+              </div>
+            </div>
+
+            <form method="post" id="demoGatewayForm">
+              {% csrf_token %}
+              {# Only payment_method and demo_outcome are submitted to the server #}
+              <input type="hidden" name="payment_method" id="paymentMethodInput" value="upi">
+
+              <label class="form-label fw-semibold mb-2">Choose Payment Method</label>
+
+              {# Payment Method Tabs #}
+              <ul class="nav nav-tabs mb-3" id="paymentMethodTabs" role="tablist">
+                <li class="nav-item" role="presentation">
+                  <button class="nav-link active"
+                          id="tab-upi"
+                          data-bs-toggle="tab"
+                          data-bs-target="#pane-upi"
+                          data-method="upi"
+                          type="button"
+                          role="tab">
+                    <i class="bi bi-qr-code-scan me-1"></i>UPI
+                  </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                  <button class="nav-link"
+                          id="tab-card"
+                          data-bs-toggle="tab"
+                          data-bs-target="#pane-card"
+                          data-method="card"
+                          type="button"
+                          role="tab">
+                    <i class="bi bi-credit-card me-1"></i>Card
+                  </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                  <button class="nav-link"
+                          id="tab-netbanking"
+                          data-bs-toggle="tab"
+                          data-bs-target="#pane-netbanking"
+                          data-method="netbanking"
+                          type="button"
+                          role="tab">
+                    <i class="bi bi-bank me-1"></i>Net banking
+                  </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                  <button class="nav-link"
+                          id="tab-wallet"
+                          data-bs-toggle="tab"
+                          data-bs-target="#pane-wallet"
+                          data-method="wallet"
+                          type="button"
+                          role="tab">
+                    <i class="bi bi-wallet2 me-1"></i>Wallet
+                  </button>
+                </li>
+              </ul>
+
+              {# Tab Panes — NONE of the demo fields below have a `name` attribute #}
+              <div class="tab-content border rounded p-3 bg-light mb-4" id="paymentMethodTabContent">
+
+                {# UPI Tab #}
+                <div class="tab-pane fade show active" id="pane-upi" role="tabpanel">
+                  <div class="mb-2">
+                    <label for="demoUpiId" class="form-label small fw-semibold">UPI ID / VPA</label>
+                    <input type="text"
+                           id="demoUpiId"
+                           class="form-control"
+                           placeholder="demo.patient@okaxis"
+                           autocomplete="off">
+                    <div class="form-text">Supports GPay, PhonePe, Paytm, BHIM (simulated).</div>
+                  </div>
+                </div>
+
+                {# Card Tab #}
+                <div class="tab-pane fade" id="pane-card" role="tabpanel">
+                  <div class="mb-3">
+                    <label for="demoCardNumber" class="form-label small fw-semibold">Card Number</label>
+                    <input type="text"
+                           id="demoCardNumber"
+                           class="form-control"
+                           placeholder="4000 1234 5678 9010"
+                           maxlength="19"
+                           autocomplete="off">
+                  </div>
+                  <div class="row g-2">
+                    <div class="col-6">
+                      <label for="demoCardExpiry" class="form-label small fw-semibold">Expiry (MM/YY)</label>
+                      <input type="text"
+                             id="demoCardExpiry"
+                             class="form-control"
+                             placeholder="12/29"
+                             maxlength="5"
+                             autocomplete="off">
+                    </div>
+                    <div class="col-6">
+                      <label for="demoCardCvv" class="form-label small fw-semibold">CVV</label>
+                      <input type="password"
+                             id="demoCardCvv"
+                             class="form-control"
+                             placeholder="•••"
+                             maxlength="4"
+                             autocomplete="off">
+                    </div>
+                  </div>
+                </div>
+
+                {# Net Banking Tab #}
+                <div class="tab-pane fade" id="pane-netbanking" role="tabpanel">
+                  <div class="mb-3">
+                    <label for="demoBankSelect" class="form-label small fw-semibold">Select Bank</label>
+                    <select id="demoBankSelect" class="form-select">
+                      <option value="">-- Choose Demo Bank --</option>
+                      <option>State Bank of India</option>
+                      <option>HDFC Bank</option>
+                      <option>ICICI Bank</option>
+                      <option>Axis Bank</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="demoBankAccount" class="form-label small fw-semibold">Customer ID</label>
+                    <input type="text"
+                           id="demoBankAccount"
+                           class="form-control"
+                           placeholder="Demo Customer ID"
+                           autocomplete="off">
+                  </div>
+                </div>
+
+                {# Wallet Tab #}
+                <div class="tab-pane fade" id="pane-wallet" role="tabpanel">
+                  <div class="mb-3">
+                    <label for="demoWalletSelect" class="form-label small fw-semibold">Choose Wallet</label>
+                    <select id="demoWalletSelect" class="form-select">
+                      <option>Paytm Wallet</option>
+                      <option>PhonePe Wallet</option>
+                      <option>Amazon Pay</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="demoWalletMobile" class="form-label small fw-semibold">Registered Mobile</label>
+                    <input type="text"
+                           id="demoWalletMobile"
+                           class="form-control"
+                           placeholder="9999900000"
+                           maxlength="10"
+                           autocomplete="off">
+                  </div>
+                </div>
+
+              </div>
+
+              {# Demo Outcome Selector #}
+              <div class="mb-4 p-3 rounded border bg-white">
+                <label for="demoOutcomeSelect" class="form-label fw-semibold small text-uppercase text-muted">
+                  Demo Outcome (Presentation Control)
+                </label>
+                <select name="demo_outcome" id="demoOutcomeSelect" class="form-select">
+                  <option value="success" selected>Success — Simulate approved payment</option>
+                  <option value="failure">Failure — Simulate declined payment</option>
+                </select>
+              </div>
+
+              {# Submit & Cancel #}
+              <div class="d-grid gap-2">
+                <button type="submit" id="paySubmitBtn" class="btn btn-success btn-lg fw-semibold">
+                  <span id="payBtnText">
+                    <i class="bi bi-lock-fill me-1"></i> Pay ₹{{ invoice.amount }}
+                  </span>
+                  <span id="payBtnSpinner" class="d-none">
+                    <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                    Processing payment...
+                  </span>
+                </button>
+                <a href="{% url 'appointments:patient_list' %}" class="btn btn-outline-secondary">
+                  Cancel
+                </a>
+              </div>
+            </form>
+
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  (function () {
+    const methodInput = document.getElementById('paymentMethodInput');
+    const tabButtons = document.querySelectorAll('#paymentMethodTabs button[data-method]');
+
+    tabButtons.forEach(function (btn) {
+      btn.addEventListener('shown.bs.tab', function () {
+        methodInput.value = btn.getAttribute('data-method');
+      });
+    });
+
+    const form = document.getElementById('demoGatewayForm');
+    const submitBtn = document.getElementById('paySubmitBtn');
+    const btnText = document.getElementById('payBtnText');
+    const btnSpinner = document.getElementById('payBtnSpinner');
+    let submitted = false;
+
+    form.addEventListener('submit', function (event) {
+      if (submitted) {
+        return;
+      }
+      event.preventDefault();
+      submitted = true;
+      submitBtn.disabled = true;
+      btnText.classList.add('d-none');
+      btnSpinner.classList.remove('d-none');
+
+      setTimeout(function () {
+        form.submit();
+      }, 2000);
+    });
+  })();
+</script>
+{% endblock %}

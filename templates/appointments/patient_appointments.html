@@ -31,6 +31,7 @@
               <th>Date</th>
               <th>Time</th>
               <th>Status</th>
+              <th>Payment</th>
               <th class="text-end">Action</th>
             </tr>
           </thead>
@@ -50,19 +51,51 @@
                     <span class="badge bg-secondary">Cancelled</span>
                   {% endif %}
                 </td>
-                <td class="text-end">
-                  {% if appt.status == 'scheduled' and appt.is_upcoming %}
-                    <form method="post"
-                          action="{% url 'appointments:patient_cancel' appt.pk %}"
-                          class="d-inline">
-                      {% csrf_token %}
-                      <button type="submit" class="btn btn-outline-danger btn-sm">
-                        <i class="bi bi-x-circle me-1"></i> Cancel
-                      </button>
-                    </form>
+                <td>
+                  {% if appt.billing %}
+                    {% if appt.billing.payment_status == 'paid' %}
+                      <span class="badge bg-success">Paid (₹{{ appt.billing.amount }})</span>
+                    {% elif appt.billing.payment_status == 'unpaid' %}
+                      <span class="badge bg-warning text-dark">Unpaid (₹{{ appt.billing.amount }})</span>
+                    {% elif appt.billing.payment_status == 'refunded' %}
+                      <span class="badge bg-info text-dark">Refunded</span>
+                    {% else %}
+                      <span class="badge bg-secondary">Void</span>
+                    {% endif %}
                   {% else %}
                     <span class="text-muted small">—</span>
                   {% endif %}
+                </td>
+                <td class="text-end">
+                  <div class="d-flex flex-wrap justify-content-end gap-1">
+                    {% if appt.status != 'cancelled' and appt.billing and appt.billing.payment_status == 'unpaid' %}
+                      <a href="{% url 'billing:pay' appt.pk %}" class="btn btn-success btn-sm">
+                        <i class="bi bi-credit-card me-1"></i> Pay now
+                      </a>
+                      <a href="{% url 'accounts:dashboard' %}" class="btn btn-outline-secondary btn-sm">
+                        Pay later at the clinic
+                      </a>
+                    {% elif appt.billing and appt.billing.payment_status == 'paid' %}
+                      <a href="{% url 'billing:receipt' appt.pk %}" class="btn btn-outline-success btn-sm">
+                        <i class="bi bi-receipt me-1"></i> Receipt
+                      </a>
+                    {% endif %}
+
+                    {% if appt.status == 'scheduled' and appt.is_upcoming %}
+                      <form method="post"
+                            action="{% url 'appointments:patient_cancel' appt.pk %}"
+                            class="d-inline">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-outline-danger btn-sm">
+                          <i class="bi bi-x-circle me-1"></i> Cancel
+                        </button>
+                      </form>
+                    {% elif not appt.billing or appt.billing.payment_status == 'void' or appt.billing.payment_status == 'refunded' %}
+                      {% if appt.status == 'cancelled' %}
+                        <span class="text-muted small">—</span>
+                      {% endif %}
+                    {% endif %}
+                  </div>
                 </td>
               </tr>
             {% endfor %}
@@ -98,6 +131,8 @@
               <th>Date</th>
               <th>Time</th>
               <th>Status</th>
+              <th>Payment</th>
+              <th class="text-end">Action</th>
             </tr>
           </thead>
           <tbody>
@@ -114,6 +149,37 @@
                     <span class="badge bg-secondary">Cancelled</span>
                   {% else %}
                     <span class="badge bg-warning text-dark">Scheduled</span>
+                  {% endif %}
+                </td>
+                <td>
+                  {% if appt.billing %}
+                    {% if appt.billing.payment_status == 'paid' %}
+                      <span class="badge bg-success">Paid (₹{{ appt.billing.amount }})</span>
+                    {% elif appt.billing.payment_status == 'unpaid' %}
+                      <span class="badge bg-warning text-dark">Unpaid (₹{{ appt.billing.amount }})</span>
+                    {% elif appt.billing.payment_status == 'refunded' %}
+                      <span class="badge bg-info text-dark">Refunded</span>
+                    {% else %}
+                      <span class="badge bg-secondary">Void</span>
+                    {% endif %}
+                  {% else %}
+                    <span class="text-muted small">—</span>
+                  {% endif %}
+                </td>
+                <td class="text-end">
+                  {% if appt.status != 'cancelled' and appt.billing and appt.billing.payment_status == 'unpaid' %}
+                    <a href="{% url 'billing:pay' appt.pk %}" class="btn btn-success btn-sm me-1">
+                      <i class="bi bi-credit-card me-1"></i> Pay now
+                    </a>
+                    <a href="{% url 'accounts:dashboard' %}" class="btn btn-outline-secondary btn-sm">
+                      Pay later at the clinic
+                    </a>
+                  {% elif appt.billing and appt.billing.payment_status == 'paid' %}
+                    <a href="{% url 'billing:receipt' appt.pk %}" class="btn btn-outline-success btn-sm">
+                      <i class="bi bi-receipt me-1"></i> Receipt
+                    </a>
+                  {% else %}
+                    <span class="text-muted small">—</span>
                   {% endif %}
                 </td>
               </tr>

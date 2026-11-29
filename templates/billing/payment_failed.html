@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Payment Failed – MediCare Connect{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center mt-4">
+  <div class="col-md-7 col-lg-6">
+    <div class="card border-danger shadow-sm bg-white">
+      <div class="card-header bg-danger text-white text-center py-3">
+        <i class="bi bi-x-circle-fill fs-2 d-block mb-1"></i>
+        <h4 class="mb-0">Payment failed</h4>
+      </div>
+
+      <div class="card-body p-4 text-center">
+        <p class="text-muted mb-4">
+          Your simulated payment could not be completed. No money has been charged, and your invoice remains unpaid.
+        </p>
+
+        <ul class="list-group list-group-flush text-start mb-4">
+          <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
+            <span class="text-muted">Doctor</span>
+            <span class="fw-semibold">{{ appointment.doctor.display_name }}</span>
+          </li>
+          <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
+            <span class="text-muted">Appointment</span>
+            <span class="fw-semibold">
+              {{ appointment.appt_date|date:"D, d M Y" }} at {{ appointment.time_slot|time:"h:i A" }}
+            </span>
+          </li>
+          <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
+            <span class="text-muted">Amount Due</span>
+            <span class="fw-bold text-danger">₹{{ invoice.amount }}</span>
+          </li>
+          <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
+            <span class="text-muted">Invoice Status</span>
+            <span class="badge bg-warning text-dark">Unpaid</span>
+          </li>
+        </ul>
+
+        <div class="d-grid gap-2">
+          <a href="{% url 'billing:pay' appointment.pk %}" class="btn btn-primary btn-lg fw-semibold">
+            <i class="bi bi-arrow-clockwise me-1"></i> Try again
+          </a>
+          <a href="{% url 'accounts:dashboard' %}" class="btn btn-outline-secondary">
+            <i class="bi bi-building me-1"></i> Pay later at the clinic
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

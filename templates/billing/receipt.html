@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}Payment Receipt – MediCare Connect{% endblock %}
+
+{% block extra_css %}
+<style>
+  @media print {
+    .navbar,
+    .alert,
+    .d-print-none {
+      display: none !important;
+    }
+    body {
+      background-color: #ffffff !important;
+      padding-top: 0 !important;
+    }
+    .receipt-card {
+      border: 1px solid #dee2e6 !important;
+      box-shadow: none !important;
+    }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center mt-3">
+  <div class="col-md-8 col-lg-6">
+    <div class="card border-success shadow-sm receipt-card bg-white">
+      <div class="card-header bg-success text-white text-center py-3">
+        <i class="bi bi-check-circle-fill fs-2 d-block mb-1"></i>
+        <h4 class="mb-0">Payment Receipt</h4>
+        <div class="small opacity-75">
+          {{ clinic_info.name|default:"MediCare Connect Healthcare Center" }}
+        </div>
+      </div>
+
+      <div class="card-body p-4">
+        <div class="text-center mb-4">
+          <div class="text-muted small text-uppercase fw-semibold">Amount Paid</div>
+          <div class="display-6 fw-bold text-success">₹{{ invoice.amount }}</div>
+          <span class="badge bg-success-subtle text-success border border-success mt-1">
+            Payment Successful
+          </span>
+        </div>
+
+        <ul class="list-group list-group-flush mb-4">
+          <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
+            <span class="text-muted">Transaction ID</span>
+            <span class="fw-bold font-monospace text-dark">{{ invoice.transaction_id|default:"—" }}</span>
+          </li>
+          <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
+            <span class="text-muted">Invoice Number</span>
+            <span class="fw-semibold">#{{ invoice.pk }}</span>
+          </li>
+          <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
+            <span class="text-muted">Payment Method</span>
+            <span class="badge bg-light text-dark border">
+              {{ invoice.get_payment_method_display|default:"—" }}
+            </span>
+          </li>
+          <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
+            <span class="text-muted">Paid On</span>
+            <span class="fw-semibold">
+              {% if invoice.paid_at %}{{ invoice.paid_at|date:"d M Y, h:i A" }}{% else %}—{% endif %}
+            </span>
+          </li>
+          <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
+            <span class="text-muted">Patient</span>
+            <span class="fw-semibold">
+              {{ appointment.patient.user.get_full_name|default:appointment.patient.user.username }}
+            </span>
+          </li>
+          <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
+            <span class="text-muted">Doctor</span>
+            <span class="fw-semibold text-end">
+              {{ appointment.doctor.display_name }}
+              <span class="d-block text-muted small fw-normal">{{ appointment.doctor.specialization.name }}</span>
+            </span>
+          </li>
+          <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
+            <span class="text-muted">Appointment</span>
+            <span class="fw-semibold text-end">
+              {{ appointment.appt_date|date:"D, d M Y" }}
+              <span class="d-block text-muted small fw-normal">{{ appointment.time_slot|time:"h:i A" }}</span>
+            </span>
+          </li>
+        </ul>
+
+        {% if clinic_info.address %}
+          <div class="text-center text-muted small mb-4">
+            {{ clinic_info.address }} &bull; {{ clinic_info.phone }}
+          </div>
+        {% endif %}
+
+        <div class="d-flex flex-wrap justify-content-between gap-2 d-print-none pt-2 border-top">
+          <button type="button" onclick="window.print()" class="btn btn-outline-primary">
+            <i class="bi bi-printer me-1"></i> Print receipt
+          </button>
+          <a href="{% url 'accounts:dashboard' %}" class="btn btn-primary">
+            <i class="bi bi-house-door me-1"></i> Back to dashboard
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
