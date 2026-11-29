@@ -1,0 +1,216 @@
+{% extends "base.html" %}
+{% block title %}AI Symptom Checker – MediCare Connect{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-lg-10">
+
+    <!-- Page Header -->
+    <div class="d-flex align-items-center justify-content-between mb-4">
+      <div>
+        <h2 class="mb-1"><i class="bi bi-activity text-primary me-2"></i>AI Symptom Checker</h2>
+        <p class="text-muted mb-0">Select the symptoms you are experiencing to receive preliminary AI guidance and recommended medical specialization.</p>
+      </div>
+      <div>
+        <a href="{% url 'prediction:history' %}" class="btn btn-outline-primary btn-sm">
+          <i class="bi bi-clock-history me-1"></i>Past Checks
+        </a>
+      </div>
+    </div>
+
+    <!-- Search & Filter Bar -->
+    <div class="card shadow-sm border-0 mb-4 bg-white">
+      <div class="card-body">
+        <div class="row align-items-center g-3">
+          <div class="col-md-8">
+            <div class="input-group">
+              <span class="input-group-text bg-light border-end-0">
+                <i class="bi bi-search text-muted"></i>
+              </span>
+              <input type="text"
+                     id="symptomSearch"
+                     class="form-control border-start-0 bg-light"
+                     placeholder="Search symptoms (e.g. fever, headache, chest pain, rash)..."
+                     autocomplete="off">
+            </div>
+          </div>
+          <div class="col-md-4 text-md-end">
+            <span class="badge bg-primary fs-6 py-2 px-3">
+              <span id="selectedCount">0</span> selected
+            </span>
+            <button type="button" id="clearAllBtn" class="btn btn-outline-secondary btn-sm ms-2">
+              Clear All
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Symptom Selection Form -->
+    <form method="post" action="{% url 'prediction:checker' %}" id="checkerForm">
+      {% csrf_token %}
+
+      <div class="accordion mb-4 shadow-sm" id="symptomAccordion">
+        {% for cat in categories %}
+          <div class="accordion-item symptom-category-section" id="section_{{ cat.slug }}">
+            <h2 class="accordion-header" id="heading_{{ cat.slug }}">
+              <button class="accordion-button {% if not forloop.first %}collapsed{% endif %}"
+                      type="button"
+                      data-bs-toggle="collapse"
+                      data-bs-target="#collapse_{{ cat.slug }}"
+                      aria-expanded="{% if forloop.first %}true{% else %}false{% endif %}"
+                      aria-controls="collapse_{{ cat.slug }}">
+                <span class="fw-semibold">{{ cat.name }}</span>
+                <span class="badge bg-secondary ms-2 category-count">{{ cat.symptoms|length }}</span>
+              </button>
+            </h2>
+            <div id="collapse_{{ cat.slug }}"
+                 class="accordion-collapse collapse {% if forloop.first %}show{% endif %}"
+                 aria-labelledby="heading_{{ cat.slug }}"
+                 data-bs-parent="#symptomAccordion">
+              <div class="accordion-body">
+                <div class="row g-2">
+                  {% for sym in cat.symptoms %}
+                    <div class="col-md-6 col-lg-4 symptom-item"
+                         data-label="{{ sym.label|lower }}"
+                         data-code="{{ sym.code }}">
+                      <div class="form-check p-2 border rounded bg-light-subtle h-100 symptom-box">
+                        <input class="form-check-input symptom-checkbox ms-1 me-2"
+                               type="checkbox"
+                               name="symptoms"
+                               value="{{ sym.code }}"
+                               id="sym_{{ sym.code }}"
+                               {% if sym.code in selected_symptoms %}checked{% endif %}>
+                        <label class="form-check-label w-100 text-dark fw-normal cursor-pointer"
+                               for="sym_{{ sym.code }}">
+                          {{ sym.label }}
+                        </label>
+                      </div>
+                    </div>
+                  {% endfor %}
+                </div>
+              </div>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+
+      <!-- No search results alert (hidden by default) -->
+      <div id="noMatchAlert" class="alert alert-warning text-center d-none">
+        <i class="bi bi-info-circle me-1"></i> No symptoms match your search query. Try another term.
+      </div>
+
+      <!-- Action Bar -->
+      <div class="card shadow-sm border-0 bg-white p-3 mb-5">
+        <div class="d-flex align-items-center justify-content-between">
+          <div class="text-muted small">
+            <i class="bi bi-shield-check text-success me-1"></i>Select all symptoms that apply for the most accurate prediction.
+          </div>
+          <div>
+            <button type="submit" class="btn btn-primary px-4 fw-semibold" id="submitBtn">
+              <i class="bi bi-cpu me-1"></i> Analyze Symptoms
+            </button>
+          </div>
+        </div>
+      </div>
+
+    </form>
+
+  </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  const searchInput = document.getElementById('symptomSearch');
+  const checkboxes = document.querySelectorAll('.symptom-checkbox');
+  const selectedCountSpan = document.getElementById('selectedCount');
+  const clearAllBtn = document.getElementById('clearAllBtn');
+  const symptomItems = document.querySelectorAll('.symptom-item');
+  const categorySections = document.querySelectorAll('.symptom-category-section');
+  const noMatchAlert = document.getElementById('noMatchAlert');
+
+  // Update selected count pill
+  function updateCount() {
+    let count = 0;
+    checkboxes.forEach(cb => {
+      if (cb.checked) count++;
+    });
+    selectedCountSpan.textContent = count;
+  }
+
+  checkboxes.forEach(cb => {
+    cb.addEventListener('change', function() {
+      const box = this.closest('.symptom-box');
+      if (this.checked) {
+        box.classList.add('border-primary', 'bg-primary-subtle');
+      } else {
+        box.classList.remove('border-primary', 'bg-primary-subtle');
+      }
+      updateCount();
+    });
+    // Initialize checked styling if re-rendered with errors
+    if (cb.checked) {
+      const box = cb.closest('.symptom-box');
+      if (box) box.classList.add('border-primary', 'bg-primary-subtle');
+    }
+  });
+
+  updateCount();
+
+  // Clear all button
+  clearAllBtn.addEventListener('click', function() {
+    checkboxes.forEach(cb => {
+      cb.checked = false;
+      const box = cb.closest('.symptom-box');
+      if (box) box.classList.remove('border-primary', 'bg-primary-subtle');
+    });
+    updateCount();
+  });
+
+  // Search filter
+  searchInput.addEventListener('input', function() {
+    const query = this.value.trim().toLowerCase();
+    let totalVisible = 0;
+
+    categorySections.forEach(section => {
+      const items = section.querySelectorAll('.symptom-item');
+      let sectionVisibleCount = 0;
+
+      items.forEach(item => {
+        const label = item.getAttribute('data-label') || '';
+        const code = item.getAttribute('data-code') || '';
+        if (query === '' || label.includes(query) || code.includes(query)) {
+          item.classList.remove('d-none');
+          sectionVisibleCount++;
+          totalVisible++;
+        } else {
+          item.classList.add('d-none');
+        }
+      });
+
+      const collapseEl = section.querySelector('.accordion-collapse');
+      if (query !== '') {
+        if (sectionVisibleCount > 0) {
+          section.classList.remove('d-none');
+          // Auto-expand section if it has matching items
+          if (collapseEl && !collapseEl.classList.contains('show')) {
+            const bsCollapse = bootstrap.Collapse.getOrCreateInstance(collapseEl, { toggle: false });
+            bsCollapse.show();
+          }
+        } else {
+          section.classList.add('d-none');
+        }
+      } else {
+        section.classList.remove('d-none');
+      }
+    });
+
+    if (query !== '' && totalVisible === 0) {
+      noMatchAlert.classList.remove('d-none');
+    } else {
+      noMatchAlert.classList.add('d-none');
+    }
+  });
+});
+</script>
+{% endblock %}

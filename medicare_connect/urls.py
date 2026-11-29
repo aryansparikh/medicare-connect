@@ -25,6 +25,9 @@ urlpatterns = [
     # Billing: patient invoices and admin payment management
     path('billing/', include('billing.urls', namespace='billing')),
 
+    # Prediction: AI symptom checker and prediction records
+    path('prediction/', include('prediction.urls', namespace='prediction')),
+
     # Convenience redirect: / → /accounts/dashboard/
     path('', RedirectView.as_view(url='/accounts/dashboard/', permanent=False)),
 ]

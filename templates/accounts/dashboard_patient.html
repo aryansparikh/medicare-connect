@@ -28,7 +28,8 @@
         <i class="bi bi-activity fs-1 text-success"></i>
         <h5 class="card-title mt-2">Symptom Checker</h5>
         <p class="card-text text-muted">AI-assisted disease prediction and specialist recommendation.</p>
-        <a href="#" class="btn btn-success btn-sm disabled">Coming soon</a>
+        <a href="{% url 'prediction:checker' %}" class="btn btn-success btn-sm">Check Symptoms</a>
+        <a href="{% url 'prediction:history' %}" class="btn btn-outline-success btn-sm ms-1">History</a>
       </div>
     </div>
   </div>

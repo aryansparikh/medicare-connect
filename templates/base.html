@@ -89,7 +89,11 @@
                   <i class="bi bi-receipt"></i> My Invoices
                 </a>
               </li>
-              {# Prediction links will be added in later missions #}
+              <li class="nav-item">
+                <a class="nav-link" href="{% url 'prediction:checker' %}">
+                  <i class="bi bi-activity"></i> Symptom checker
+                </a>
+              </li>
             {% endif %}
 
             {# ── Doctor nav ── #}

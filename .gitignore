@@ -23,8 +23,7 @@ media/
 .env
 
 # Trained ML model (regenerate with train_model command)
-prediction/model/model.pkl
-prediction/model/label_encoder.pkl
+prediction/model/
 
 # macOS
 .DS_Store
