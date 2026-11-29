@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% block title %}Appointments – MediCare Connect{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <div>
+    <h2 class="mb-0">
+      <i class="bi bi-calendar2-week me-2 text-primary"></i>Appointments
+    </h2>
+    <p class="text-muted mb-0">{{ doctor.display_name }} &middot; {{ doctor.specialization.name }}</p>
+  </div>
+  <a href="{% url 'accounts:dashboard' %}" class="btn btn-outline-secondary btn-sm">
+    <i class="bi bi-arrow-left me-1"></i> Dashboard
+  </a>
+</div>
+
+{# ── Upcoming Appointments ── #}
+<div class="card shadow-sm mb-4">
+  <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
+    <h5 class="mb-0"><i class="bi bi-clock me-2"></i>Upcoming Appointments</h5>
+    <span class="badge bg-light text-dark">{{ upcoming_appointments|length }}</span>
+  </div>
+  <div class="card-body p-0">
+    {% if upcoming_appointments %}
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+          <thead class="table-light">
+            <tr>
+              <th>Patient</th>
+              <th>Date</th>
+              <th>Time</th>
+              <th>Status</th>
+              <th class="text-end">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for appt in upcoming_appointments %}
+              <tr>
+                <td>
+                  <div class="fw-semibold">
+                    {{ appt.patient.user.get_full_name|default:appt.patient.user.username }}
+                  </div>
+                  {% if appt.patient.age or appt.patient.gender %}
+                    <div class="text-muted small">
+                      {% if appt.patient.age %}{{ appt.patient.age }} yrs{% endif %}
+                      {% if appt.patient.gender %}&middot; {{ appt.patient.get_gender_display }}{% endif %}
+                    </div>
+                  {% endif %}
+                </td>
+                <td>{{ appt.appt_date|date:"D, d M Y" }}</td>
+                <td>{{ appt.time_slot|time:"h:i A" }}</td>
+                <td>
+                  {% if appt.status == 'scheduled' %}
+                    <span class="badge bg-primary">Scheduled</span>
+                  {% elif appt.status == 'completed' %}
+                    <span class="badge bg-success">Completed</span>
+                  {% else %}
+                    <span class="badge bg-secondary">Cancelled</span>
+                  {% endif %}
+                </td>
+                <td class="text-end">
+                  {% if appt.status == 'scheduled' %}
+                    <form method="post"
+                          action="{% url 'appointments:doctor_update_status' appt.pk %}"
+                          class="d-inline">
+                      {% csrf_token %}
+                      <input type="hidden" name="status" value="completed">
+                      <button type="submit" class="btn btn-success btn-sm me-1">
+                        <i class="bi bi-check-circle me-1"></i> Complete
+                      </button>
+                    </form>
+                    <form method="post"
+                          action="{% url 'appointments:doctor_update_status' appt.pk %}"
+                          class="d-inline">
+                      {% csrf_token %}
+                      <input type="hidden" name="status" value="cancelled">
+                      <button type="submit" class="btn btn-outline-danger btn-sm">
+                        <i class="bi bi-x-circle me-1"></i> Cancel
+                      </button>
+                    </form>
+                  {% else %}
+                    <span class="text-muted small">—</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="text-center text-muted py-4">
+        <i class="bi bi-calendar-check fs-2 d-block mb-2"></i>
+        <p class="mb-0">No upcoming appointments scheduled.</p>
+      </div>
+    {% endif %}
+  </div>
+</div>
+
+{# ── Past Appointments ── #}
+<div class="card shadow-sm">
+  <div class="card-header bg-white d-flex justify-content-between align-items-center">
+    <h5 class="mb-0"><i class="bi bi-clock-history me-2 text-secondary"></i>Past Appointments</h5>
+    <span class="badge bg-secondary">{{ past_appointments|length }}</span>
+  </div>
+  <div class="card-body p-0">
+    {% if past_appointments %}
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+          <thead class="table-light">
+            <tr>
+              <th>Patient</th>
+              <th>Date</th>
+              <th>Time</th>
+              <th>Status</th>
+              <th class="text-end">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for appt in past_appointments %}
+              <tr>
+                <td class="fw-semibold">
+                  {{ appt.patient.user.get_full_name|default:appt.patient.user.username }}
+                </td>
+                <td>{{ appt.appt_date|date:"D, d M Y" }}</td>
+                <td>{{ appt.time_slot|time:"h:i A" }}</td>
+                <td>
+                  {% if appt.status == 'completed' %}
+                    <span class="badge bg-success">Completed</span>
+                  {% elif appt.status == 'cancelled' %}
+                    <span class="badge bg-secondary">Cancelled</span>
+                  {% else %}
+                    <span class="badge bg-warning text-dark">Scheduled</span>
+                  {% endif %}
+                </td>
+                <td class="text-end">
+                  {% if appt.status == 'scheduled' %}
+                    <form method="post"
+                          action="{% url 'appointments:doctor_update_status' appt.pk %}"
+                          class="d-inline">
+                      {% csrf_token %}
+                      <input type="hidden" name="status" value="completed">
+                      <button type="submit" class="btn btn-outline-success btn-sm">
+                        <i class="bi bi-check-circle me-1"></i> Mark Completed
+                      </button>
+                    </form>
+                  {% else %}
+                    <span class="text-muted small">—</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="text-center text-muted py-4">
+        <p class="mb-0">No past appointments yet.</p>
+      </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

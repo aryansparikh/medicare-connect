@@ -18,13 +18,12 @@ This command (or createsuperuser) is the only way to create head doctors.
 """
 
 import getpass
-import re
 
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
-from doctors.models import Doctor, Specialization
+from doctors.models import Doctor, Specialization, strip_dr_prefix
 
 User = get_user_model()
 
@@ -60,12 +59,12 @@ class Command(BaseCommand):
         first_name = options.get('first_name')
         if first_name is None:
             first_name = input('First name: ').strip()
-        first_name = re.sub(r'^dr\.?\s*', '', first_name, flags=re.IGNORECASE).strip()
+        first_name = strip_dr_prefix(first_name)
 
         last_name = options.get('last_name')
         if last_name is None:
             last_name = input('Last name: ').strip()
-        last_name = re.sub(r'^dr\.?\s*', '', last_name, flags=re.IGNORECASE).strip()
+        last_name = strip_dr_prefix(last_name)
 
         email = options.get('email')
         if email is None:

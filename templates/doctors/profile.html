@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% block title %}Doctor Profile – MediCare Connect{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-lg-8">
+    <div class="card shadow-sm">
+      <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
+        <h4 class="mb-0">
+          <i class="bi bi-person-vcard me-2"></i>My Profile
+        </h4>
+        {% if doctor.is_head_doctor %}
+          <span class="badge bg-warning text-dark">Head Doctor</span>
+        {% endif %}
+      </div>
+
+      <div class="card-body p-4">
+
+        {# Read-only account & specialization overview #}
+        <div class="bg-light border rounded p-3 mb-4">
+          <div class="row g-2">
+            <div class="col-md-6">
+              <div class="text-muted small">Doctor Name</div>
+              <div class="fw-semibold">{{ doctor.display_name }}</div>
+            </div>
+            <div class="col-md-6">
+              <div class="text-muted small">Specialization</div>
+              <div class="fw-semibold">
+                <span class="badge bg-info text-dark">{{ doctor.specialization.name }}</span>
+              </div>
+            </div>
+            <div class="col-md-6">
+              <div class="text-muted small">Username</div>
+              <div>{{ doctor.user.username }}</div>
+            </div>
+            <div class="col-md-6">
+              <div class="text-muted small">Email</div>
+              <div>{{ doctor.user.email|default:"—" }}</div>
+            </div>
+          </div>
+        </div>
+
+        {# Non-field errors (inlined to stay compatible with Python 3.14 test client) #}
+        {% if form.non_field_errors %}
+          {% for error in form.non_field_errors %}
+            <div class="alert alert-danger alert-dismissible fade show py-2" role="alert">
+              <i class="bi bi-exclamation-circle me-1"></i> {{ error }}
+              <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+            </div>
+          {% endfor %}
+        {% endif %}
+
+        <form method="post" novalidate>
+          {% csrf_token %}
+
+          <div class="mb-3">
+            <label for="{{ form.qualification.id_for_label }}" class="form-label fw-semibold">
+              Qualification *
+            </label>
+            <input type="text"
+                   name="qualification"
+                   id="{{ form.qualification.id_for_label }}"
+                   class="form-control {% if form.qualification.errors %}is-invalid{% endif %}"
+                   value="{{ form.qualification.value|default:'' }}"
+                   required>
+            <div class="form-text">E.g. MBBS, MD, MS</div>
+            {% for error in form.qualification.errors %}
+              <div class="invalid-feedback">{{ error }}</div>
+            {% endfor %}
+          </div>
+
+          <div class="row">
+            <div class="col-md-6 mb-3">
+              <label for="{{ form.consultation_fee.id_for_label }}" class="form-label fw-semibold">
+                Consultation Fee (₹) *
+              </label>
+              <input type="number"
+                     step="0.01"
+                     min="0"
+                     name="consultation_fee"
+                     id="{{ form.consultation_fee.id_for_label }}"
+                     class="form-control {% if form.consultation_fee.errors %}is-invalid{% endif %}"
+                     value="{{ form.consultation_fee.value|default:'' }}"
+                     required>
+              {% for error in form.consultation_fee.errors %}
+                <div class="invalid-feedback">{{ error }}</div>
+              {% endfor %}
+            </div>
+
+            <div class="col-md-6 mb-3">
+              <label for="{{ form.experience_years.id_for_label }}" class="form-label fw-semibold">
+                Experience (Years) *
+              </label>
+              <input type="number"
+                     min="0"
+                     name="experience_years"
+                     id="{{ form.experience_years.id_for_label }}"
+                     class="form-control {% if form.experience_years.errors %}is-invalid{% endif %}"
+                     value="{{ form.experience_years.value|default:'0' }}"
+                     required>
+              {% for error in form.experience_years.errors %}
+                <div class="invalid-feedback">{{ error }}</div>
+              {% endfor %}
+            </div>
+          </div>
+
+          <div class="d-flex justify-content-between align-items-center mt-4">
+            <a href="{% url 'accounts:dashboard' %}" class="btn btn-outline-secondary">
+              <i class="bi bi-arrow-left me-1"></i> Back to Dashboard
+            </a>
+            <button type="submit" class="btn btn-primary px-4">
+              <i class="bi bi-check-circle me-1"></i> Save Changes
+            </button>
+          </div>
+        </form>
+
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,484 @@
+{% extends "base.html" %}
+{% block title %}Weekly Availability – MediCare Connect{% endblock %}
+
+{% block extra_css %}
+<style>
+  /* ── Time selector cards (Start / End) ── */
+  .time-selector-btn {
+    cursor: pointer;
+    border: 2px solid #dee2e6;
+    border-radius: 0.5rem;
+    padding: 0.55rem 0.75rem;
+    background: #ffffff;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+    text-align: left;
+    width: 100%;
+  }
+  .time-selector-btn:hover {
+    border-color: #86b7fe;
+  }
+  .time-selector-btn.active {
+    border-color: #0d6efd;
+    background-color: #eef5ff;
+  }
+  .time-selector-btn.is-invalid {
+    border-color: #dc3545;
+  }
+
+  /* ── Clock face container ── */
+  .clock-wrapper {
+    background: #f8f9fa;
+    border: 1px solid #e9ecef;
+    border-radius: 0.75rem;
+    padding: 1rem;
+  }
+  .clock-readout-btn {
+    border: none;
+    background: transparent;
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: #495057;
+    padding: 0.1rem 0.4rem;
+    border-radius: 0.375rem;
+    line-height: 1.2;
+  }
+  .clock-readout-btn.active {
+    background-color: #0d6efd;
+    color: #ffffff;
+  }
+  .clock-face {
+    position: relative;
+    width: 260px;
+    height: 260px;
+    border-radius: 50%;
+    background: #ffffff;
+    border: 2px solid #dbe4f0;
+    box-shadow: inset 0 2px 6px rgba(27, 42, 74, 0.06);
+    margin: 0.75rem auto 0.25rem;
+    user-select: none;
+  }
+  /* Hand radiating from behind the center AM/PM hub to the selected number */
+  .clock-hand {
+    position: absolute;
+    left: calc(50% - 1.5px);
+    bottom: 50%;
+    width: 3px;
+    height: 98px;
+    background-color: #0d6efd;
+    transform-origin: bottom center;
+    border-radius: 2px;
+    z-index: 2;
+    transition: transform 0.15s ease;
+    pointer-events: none;
+  }
+  /* Number buttons placed around the dial */
+  .clock-number {
+    position: absolute;
+    width: 36px;
+    height: 36px;
+    margin-left: -18px;
+    margin-top: -18px;
+    border-radius: 50%;
+    border: none;
+    background: transparent;
+    color: #1b2a4a;
+    font-weight: 600;
+    font-size: 0.9rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    z-index: 4;
+    transition: background-color 0.12s ease, color 0.12s ease;
+  }
+  .clock-number:hover {
+    background-color: #e7f0ff;
+  }
+  .clock-number.selected {
+    background-color: #0d6efd;
+    color: #ffffff;
+  }
+  /* AM / PM toggle positioned right in the middle of the clock face */
+  .clock-center-ampm {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 6;
+    display: flex;
+    background: #f1f5f9;
+    border: 1px solid #cbd5e1;
+    border-radius: 999px;
+    padding: 3px;
+    box-shadow: 0 2px 8px rgba(27, 42, 74, 0.12);
+  }
+  .clock-ampm-btn {
+    border: none;
+    background: transparent;
+    color: #1b2a4a;
+    font-size: 0.78rem;
+    font-weight: 700;
+    padding: 0.25rem 0.6rem;
+    border-radius: 999px;
+    cursor: pointer;
+    line-height: 1.1;
+  }
+  .clock-ampm-btn.active {
+    background-color: #1b2a4a;
+    color: #ffffff;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+  <div>
+    <h2 class="mb-0">
+      <i class="bi bi-calendar-week me-2 text-primary"></i>Weekly Availability
+    </h2>
+    <p class="text-muted mb-0">{{ doctor.display_name }} &middot; {{ doctor.specialization.name }}</p>
+  </div>
+  <a href="{% url 'accounts:dashboard' %}" class="btn btn-outline-secondary btn-sm">
+    <i class="bi bi-arrow-left me-1"></i> Back to Dashboard
+  </a>
+</div>
+
+<div class="row g-4">
+
+  {# ── Left column: Add new time range ── #}
+  <div class="col-lg-5">
+    <div class="card shadow-sm">
+      <div class="card-header bg-primary text-white">
+        <h5 class="mb-0"><i class="bi bi-plus-circle me-2"></i>Add Availability Slot</h5>
+      </div>
+      <div class="card-body p-4">
+
+        {# Non-field errors (e.g. end <= start or overlap with existing slot) #}
+        {% if form.non_field_errors %}
+          {% for error in form.non_field_errors %}
+            <div class="alert alert-danger alert-dismissible fade show py-2" role="alert">
+              <i class="bi bi-exclamation-circle me-1"></i> {{ error }}
+              <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+            </div>
+          {% endfor %}
+        {% endif %}
+
+        <form method="post" novalidate>
+          {% csrf_token %}
+
+          <div class="mb-3">
+            <label for="{{ form.day_of_week.id_for_label }}" class="form-label fw-semibold">
+              Day of Week *
+            </label>
+            <select name="day_of_week"
+                    id="{{ form.day_of_week.id_for_label }}"
+                    class="form-select {% if form.day_of_week.errors %}is-invalid{% endif %}"
+                    required>
+              {% for val, label in form.day_of_week.field.choices %}
+                <option value="{{ val }}"
+                        {% if form.day_of_week.value|stringformat:"s" == val|stringformat:"s" %}selected{% endif %}>
+                  {{ label }}
+                </option>
+              {% endfor %}
+            </select>
+            {% for error in form.day_of_week.errors %}
+              <div class="invalid-feedback">{{ error }}</div>
+            {% endfor %}
+          </div>
+
+          {# Hidden 24-hour inputs submitted to Django AvailabilityForm #}
+          <input type="hidden"
+                 name="start_time"
+                 id="{{ form.start_time.id_for_label }}"
+                 value="{{ form.start_time.value|default:'' }}">
+          <input type="hidden"
+                 name="end_time"
+                 id="{{ form.end_time.id_for_label }}"
+                 value="{{ form.end_time.value|default:'' }}">
+
+          {# Clickable Start / End time summaries #}
+          <div class="row g-2 mb-3">
+            <div class="col-6">
+              <div class="form-label fw-semibold small mb-1">Start Time *</div>
+              <button type="button"
+                      id="selectStartBtn"
+                      class="time-selector-btn active {% if form.start_time.errors %}is-invalid{% endif %}">
+                <div class="d-flex justify-content-between align-items-center">
+                  <span id="startTimeDisplay" class="fw-bold text-dark">09:00 AM</span>
+                  <i class="bi bi-clock text-primary"></i>
+                </div>
+              </button>
+              {% for error in form.start_time.errors %}
+                <div class="invalid-feedback d-block">{{ error }}</div>
+              {% endfor %}
+            </div>
+
+            <div class="col-6">
+              <div class="form-label fw-semibold small mb-1">End Time *</div>
+              <button type="button"
+                      id="selectEndBtn"
+                      class="time-selector-btn {% if form.end_time.errors %}is-invalid{% endif %}">
+                <div class="d-flex justify-content-between align-items-center">
+                  <span id="endTimeDisplay" class="fw-bold text-dark">12:00 PM</span>
+                  <i class="bi bi-clock text-primary"></i>
+                </div>
+              </button>
+              {% for error in form.end_time.errors %}
+                <div class="invalid-feedback d-block">{{ error }}</div>
+              {% endfor %}
+            </div>
+          </div>
+
+          {# Interactive analog clock picker with AM / PM in the middle #}
+          <div class="clock-wrapper mb-3">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <span id="editingTargetBadge" class="badge bg-primary">Setting Start Time</span>
+              <div class="d-flex align-items-center">
+                <button type="button" id="hourModeBtn" class="clock-readout-btn active" title="Pick Hour">09</button>
+                <span class="fw-bold fs-4 mx-1 text-muted">:</span>
+                <button type="button" id="minuteModeBtn" class="clock-readout-btn" title="Pick Minute">00</button>
+              </div>
+            </div>
+
+            <div class="clock-face" id="clockFace" aria-label="Clock time picker">
+              <div class="clock-hand" id="clockHand"></div>
+              <div id="clockNumbers"></div>
+
+              {# AM / PM option in the exact middle of the clock #}
+              <div class="clock-center-ampm" role="group" aria-label="AM or PM">
+                <button type="button" id="amBtn" class="clock-ampm-btn active">AM</button>
+                <button type="button" id="pmBtn" class="clock-ampm-btn">PM</button>
+              </div>
+            </div>
+
+            <div class="text-center text-muted small mt-2">
+              Click a number to pick hour/minute, and toggle <strong>AM / PM</strong> in the center.
+            </div>
+          </div>
+
+          <div class="d-grid mt-2">
+            <button type="submit" class="btn btn-primary">
+              <i class="bi bi-plus-lg me-1"></i> Add Time Range
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  {# ── Right column: Current weekly schedule ── #}
+  <div class="col-lg-7">
+    <div class="card shadow-sm">
+      <div class="card-header bg-white d-flex justify-content-between align-items-center">
+        <h5 class="mb-0"><i class="bi bi-clock-history me-2 text-primary"></i>Current Weekly Schedule</h5>
+        <span class="badge bg-secondary">{{ slots|length }} slot{{ slots|length|pluralize }}</span>
+      </div>
+      <div class="card-body p-0">
+        {% if slots %}
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th>Day</th>
+                  <th>From</th>
+                  <th>To</th>
+                  <th class="text-end">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for slot in slots %}
+                  <tr>
+                    <td class="fw-semibold">{{ slot.get_day_of_week_display }}</td>
+                    <td>{{ slot.start_time|time:"h:i A" }}</td>
+                    <td>{{ slot.end_time|time:"h:i A" }}</td>
+                    <td class="text-end">
+                      <form method="post"
+                            action="{% url 'doctors:delete_availability' slot.pk %}"
+                            class="d-inline">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-outline-danger btn-sm">
+                          <i class="bi bi-trash me-1"></i> Remove
+                        </button>
+                      </form>
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <div class="text-center text-muted py-5">
+            <i class="bi bi-calendar-x fs-1 d-block mb-2"></i>
+            <p class="mb-0">No availability slots configured yet. Add your weekly hours on the left.</p>
+          </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  (function () {
+    const startInput = document.getElementById("{{ form.start_time.id_for_label }}");
+    const endInput   = document.getElementById("{{ form.end_time.id_for_label }}");
+
+    const selectStartBtn   = document.getElementById("selectStartBtn");
+    const selectEndBtn     = document.getElementById("selectEndBtn");
+    const startDisplay     = document.getElementById("startTimeDisplay");
+    const endDisplay       = document.getElementById("endTimeDisplay");
+    const targetBadge      = document.getElementById("editingTargetBadge");
+    const hourModeBtn      = document.getElementById("hourModeBtn");
+    const minuteModeBtn    = document.getElementById("minuteModeBtn");
+    const clockNumbersWrap = document.getElementById("clockNumbers");
+    const clockHand        = document.getElementById("clockHand");
+    const amBtn            = document.getElementById("amBtn");
+    const pmBtn            = document.getElementById("pmBtn");
+
+    // Parse "HH:MM" (24h) into { hour: 1..12, minute: 0..59, period: 'AM'|'PM' }
+    function from24Hour(val, fallback) {
+      if (!val || !/^\d{1,2}:\d{2}/.test(val)) {
+        return { ...fallback };
+      }
+      const [hRaw, mRaw] = val.split(":").map(Number);
+      const period = hRaw >= 12 ? "PM" : "AM";
+      const hour12 = hRaw % 12 === 0 ? 12 : hRaw % 12;
+      return { hour: hour12, minute: mRaw, period };
+    }
+
+    // Format { hour: 1..12, minute: 0..59, period } to 24-hour "HH:MM"
+    function to24Hour(t) {
+      let h = t.hour % 12;
+      if (t.period === "PM") h += 12;
+      return `${String(h).padStart(2, "0")}:${String(t.minute).padStart(2, "0")}`;
+    }
+
+    function formatDisplay(t) {
+      return `${String(t.hour).padStart(2, "0")}:${String(t.minute).padStart(2, "0")} ${t.period}`;
+    }
+
+    const times = {
+      start: from24Hour(startInput.value, { hour: 9, minute: 0, period: "AM" }),
+      end:   from24Hour(endInput.value,   { hour: 12, minute: 0, period: "PM" }),
+    };
+
+    let activeField = "start";   // 'start' | 'end'
+    let mode        = "hour";    // 'hour' | 'minute'
+
+    function syncInputs() {
+      startInput.value = to24Hour(times.start);
+      endInput.value   = to24Hour(times.end);
+      startDisplay.textContent = formatDisplay(times.start);
+      endDisplay.textContent   = formatDisplay(times.end);
+    }
+
+    function renderClock() {
+      const current = times[activeField];
+
+      // Active target styling
+      selectStartBtn.classList.toggle("active", activeField === "start");
+      selectEndBtn.classList.toggle("active", activeField === "end");
+      targetBadge.textContent = activeField === "start" ? "Setting Start Time" : "Setting End Time";
+
+      // Digital readout & AM/PM center buttons
+      hourModeBtn.textContent   = String(current.hour).padStart(2, "0");
+      minuteModeBtn.textContent = String(current.minute).padStart(2, "0");
+      hourModeBtn.classList.toggle("active", mode === "hour");
+      minuteModeBtn.classList.toggle("active", mode === "minute");
+      amBtn.classList.toggle("active", current.period === "AM");
+      pmBtn.classList.toggle("active", current.period === "PM");
+
+      // Rotate clock hand from 12 o'clock (0 deg)
+      const deg = mode === "hour"
+        ? (current.hour % 12) * 30
+        : current.minute * 6;
+      clockHand.style.transform = `rotate(${deg}deg)`;
+
+      // Position 12 numbers around a 98px radius centered at (130, 130)
+      clockNumbersWrap.innerHTML = "";
+      const radius = 98;
+      const center = 130;
+
+      for (let i = 0; i < 12; i++) {
+        const value = mode === "hour" ? (i === 0 ? 12 : i) : i * 5;
+        const label = mode === "hour" ? String(value) : String(value).padStart(2, "0");
+        const rad   = ((i * 30) - 90) * (Math.PI / 180);
+        const x     = center + radius * Math.cos(rad);
+        const y     = center + radius * Math.sin(rad);
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "clock-number";
+        btn.textContent = label;
+        btn.style.left = `${x}px`;
+        btn.style.top  = `${y}px`;
+
+        const isSelected = mode === "hour" ? current.hour === value : current.minute === value;
+        if (isSelected) {
+          btn.classList.add("selected");
+        }
+
+        btn.addEventListener("click", function () {
+          if (mode === "hour") {
+            current.hour = value;
+            syncInputs();
+            mode = "minute";       // advance to minute selection after picking hour
+            renderClock();
+          } else {
+            current.minute = value;
+            syncInputs();
+            // After setting start minutes, advance smoothly to End Time
+            if (activeField === "start") {
+              activeField = "end";
+              mode = "hour";
+            }
+            renderClock();
+          }
+        });
+
+        clockNumbersWrap.appendChild(btn);
+      }
+    }
+
+    selectStartBtn.addEventListener("click", function () {
+      activeField = "start";
+      mode = "hour";
+      renderClock();
+    });
+
+    selectEndBtn.addEventListener("click", function () {
+      activeField = "end";
+      mode = "hour";
+      renderClock();
+    });
+
+    hourModeBtn.addEventListener("click", function () {
+      mode = "hour";
+      renderClock();
+    });
+
+    minuteModeBtn.addEventListener("click", function () {
+      mode = "minute";
+      renderClock();
+    });
+
+    amBtn.addEventListener("click", function () {
+      times[activeField].period = "AM";
+      syncInputs();
+      renderClock();
+    });
+
+    pmBtn.addEventListener("click", function () {
+      times[activeField].period = "PM";
+      syncInputs();
+      renderClock();
+    });
+
+    // Initialise hidden values and draw clock on load
+    syncInputs();
+    renderClock();
+  })();
+</script>
+{% endblock %}

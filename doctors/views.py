@@ -58,10 +58,7 @@ def add_doctor_view(request):
         form = AddDoctorForm(request.POST)
         if form.is_valid():
             cd = form.cleaned_data
-
-            # Generate a random temporary password
-            alphabet = string.ascii_letters + string.digits
-            temp_password = ''.join(secrets.choice(alphabet) for _ in range(10))
+            temp_password = cd['password']
 
             with transaction.atomic():
                 # Create the User — role is ALWAYS 'doctor', set server-side
@@ -88,9 +85,7 @@ def add_doctor_view(request):
 
             messages.success(
                 request,
-                f"{doctor.display_name} created. "
-                f"Temporary password: {temp_password}  "
-                f"(share this privately — it will not be shown again)."
+                f"{doctor.display_name} created successfully."
             )
             return redirect('doctors:add_doctor')
     else:
@@ -167,7 +162,12 @@ def doctor_list_view(request):
     Can be filtered by specialization via ?specialization=<id>.
     """
     specializations = Specialization.objects.all()
-    doctors = Doctor.objects.select_related('user', 'specialization').all()
+    doctors = (
+        Doctor.objects
+        .select_related('user', 'specialization')
+        .prefetch_related('availability_slots')
+        .all()
+    )
 
     spec_id = request.GET.get('specialization')
     selected_spec = None

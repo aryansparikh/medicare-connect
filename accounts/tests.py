@@ -231,3 +231,121 @@ class LoginLogoutTests(TestCase):
         self.client.force_login(self.user)
         response = self.client.get(reverse('accounts:logout'))
         self.assertEqual(response.status_code, 405)
+
+
+class PatientAdminDeletionTests(TestCase):
+    """
+    Deleting a Patient or User from Django admin must remove both the Patient
+    profile and the User row so the same username can register again.
+    """
+
+    def setUp(self):
+        self.superuser = User.objects.create_superuser(
+            username='admin_del_test',
+            password='AdminPass123!',
+            email='admindel@example.com',
+            role=User.ADMIN,
+        )
+        self.reg_data = {
+            'username':   'reusable_patient',
+            'first_name': 'Priya',
+            'last_name':  'Sharma',
+            'email':      'priya_test@example.com',
+            'password1':  'PatientPass123!',
+            'password2':  'PatientPass123!',
+            'age':        '28',
+            'gender':     'F',
+        }
+
+    def test_delete_patient_in_admin_frees_username(self):
+        self.client.post(reverse('accounts:register'), self.reg_data)
+        self.client.logout()
+        patient = Patient.objects.get(user__username='reusable_patient')
+
+        self.client.force_login(self.superuser)
+        delete_url = reverse('admin:patients_patient_delete', args=[patient.pk])
+        resp = self.client.post(delete_url, {'post': 'yes'})
+        self.assertEqual(resp.status_code, 302)
+        self.client.logout()
+
+        self.assertFalse(Patient.objects.filter(pk=patient.pk).exists())
+        self.assertFalse(User.objects.filter(username='reusable_patient').exists())
+
+        resp2 = self.client.post(reverse('accounts:register'), self.reg_data)
+        self.assertEqual(resp2.status_code, 302)
+        self.assertTrue(Patient.objects.filter(user__username='reusable_patient').exists())
+
+    def test_delete_patient_user_in_admin_frees_username(self):
+        self.client.post(reverse('accounts:register'), self.reg_data)
+        self.client.logout()
+        user = User.objects.get(username='reusable_patient')
+
+        self.client.force_login(self.superuser)
+        delete_url = reverse('admin:accounts_user_delete', args=[user.pk])
+        resp = self.client.post(delete_url, {'post': 'yes'})
+        self.assertEqual(resp.status_code, 302)
+        self.client.logout()
+
+        self.assertFalse(User.objects.filter(username='reusable_patient').exists())
+        self.assertFalse(Patient.objects.filter(user_id=user.pk).exists())
+
+        resp2 = self.client.post(reverse('accounts:register'), self.reg_data)
+        self.assertEqual(resp2.status_code, 302)
+        self.assertTrue(Patient.objects.filter(user__username='reusable_patient').exists())
+
+
+class UserAdminPatientProfileSyncTests(TestCase):
+    """
+    Adding a user or changing a user's role to 'patient' in Django admin
+    must automatically create a Patient profile so they appear in Patients too.
+    """
+
+    def setUp(self):
+        self.superuser = User.objects.create_superuser(
+            username='admin_sync_test',
+            password='AdminPass123!',
+            email='adminsync@example.com',
+            role=User.ADMIN,
+        )
+
+    def test_adding_patient_user_in_admin_creates_patient_profile(self):
+        self.client.force_login(self.superuser)
+        add_url = reverse('admin:accounts_user_add')
+        resp = self.client.post(add_url, {
+            'username': 'admin_created_pat',
+            'password1': 'StrongPass123!',
+            'password2': 'StrongPass123!',
+            'role': User.PATIENT,
+            'contact_no': '',
+        })
+        self.assertEqual(resp.status_code, 302)
+        user = User.objects.get(username='admin_created_pat')
+        self.assertTrue(Patient.objects.filter(user=user).exists())
+
+    def test_changing_user_role_to_patient_in_admin_creates_patient_profile(self):
+        existing_user = User.objects.create_user(
+            username='role_switch_user',
+            password='StrongPass123!',
+            role=User.ADMIN,
+            date_joined='2026-10-31 12:00:00+00:00',
+        )
+        self.assertFalse(Patient.objects.filter(user=existing_user).exists())
+
+        self.client.force_login(self.superuser)
+        change_url = reverse('admin:accounts_user_change', args=[existing_user.pk])
+        resp = self.client.post(change_url, {
+            'username': existing_user.username,
+            'password': existing_user.password,
+            'first_name': 'Priya',
+            'last_name': '',
+            'email': '',
+            'role': User.PATIENT,
+            'contact_no': '',
+            'is_active': 'on',
+            'date_joined_0': '2026-10-31',
+            'date_joined_1': '12:00:00',
+        })
+        self.assertEqual(resp.status_code, 302)
+        existing_user.refresh_from_db()
+        self.assertEqual(existing_user.role, User.PATIENT)
+        self.assertTrue(Patient.objects.filter(user=existing_user).exists())

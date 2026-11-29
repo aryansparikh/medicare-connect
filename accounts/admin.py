@@ -8,6 +8,7 @@ We extend UserAdmin so password hashing still works correctly.
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
 
+from patients.models import Patient
 from .models import User
 
 
@@ -25,3 +26,10 @@ class CustomUserAdmin(UserAdmin):
     add_fieldsets = UserAdmin.add_fieldsets + (
         ('MediCare Connect', {'fields': ('role', 'contact_no')}),
     )
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        # Create a Patient profile automatically whenever a user is created
+        # or updated with role='patient' in Django admin.
+        if obj.role == User.PATIENT:
+            Patient.objects.get_or_create(user=obj)

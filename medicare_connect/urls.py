@@ -19,6 +19,12 @@ urlpatterns = [
     # Doctors: add doctor, profiles, availability
     path('doctors/', include('doctors.urls', namespace='doctors')),
 
+    # Appointments: booking and management
+    path('appointments/', include('appointments.urls', namespace='appointments')),
+
+    # Billing: patient invoices and admin payment management
+    path('billing/', include('billing.urls', namespace='billing')),
+
     # Convenience redirect: / → /accounts/dashboard/
     path('', RedirectView.as_view(url='/accounts/dashboard/', permanent=False)),
 ]

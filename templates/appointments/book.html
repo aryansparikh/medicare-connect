@@ -1,0 +1,186 @@
+{% extends "base.html" %}
+{% block title %}Book Appointment – MediCare Connect{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-lg-9">
+
+    <div class="d-flex justify-content-between align-items-center mb-4">
+      <div>
+        <h2 class="mb-0">
+          <i class="bi bi-calendar-plus me-2 text-primary"></i>Book Appointment
+        </h2>
+        <p class="text-muted mb-0">Choose a specialization, doctor, date, and an available 30-minute slot.</p>
+      </div>
+      <a href="{% url 'accounts:dashboard' %}" class="btn btn-outline-secondary btn-sm">
+        <i class="bi bi-arrow-left me-1"></i> Dashboard
+      </a>
+    </div>
+
+    {# ── Steps 1–3: Progressive GET selection form ── #}
+    <div class="card shadow-sm mb-4">
+      <div class="card-header bg-primary text-white">
+        <h5 class="mb-0"><i class="bi bi-list-check me-2"></i>Select Doctor &amp; Date</h5>
+      </div>
+      <div class="card-body p-4">
+        <form method="get" id="selectionForm">
+          <div class="row g-3">
+
+            {# Step 1: Specialization #}
+            <div class="col-md-4">
+              <label for="specSelect" class="form-label fw-semibold">
+                1. Specialization
+              </label>
+              <select name="specialization"
+                      id="specSelect"
+                      class="form-select"
+                      onchange="document.getElementById('doctorSelect') && (document.getElementById('doctorSelect').value=''); this.form.submit();">
+                <option value="">-- Choose Specialization --</option>
+                {% for spec in specializations %}
+                  <option value="{{ spec.pk }}"
+                          {% if selected_spec and selected_spec.pk == spec.pk %}selected{% endif %}>
+                    {{ spec.name }}
+                  </option>
+                {% endfor %}
+              </select>
+            </div>
+
+            {# Step 2: Doctor (enabled once specialization is selected) #}
+            <div class="col-md-4">
+              <label for="doctorSelect" class="form-label fw-semibold">
+                2. Doctor
+              </label>
+              <select name="doctor"
+                      id="doctorSelect"
+                      class="form-select"
+                      {% if not selected_spec %}disabled{% endif %}
+                      onchange="this.form.submit();">
+                <option value="">-- Choose Doctor --</option>
+                {% for doc in doctors %}
+                  <option value="{{ doc.pk }}"
+                          {% if selected_doctor and selected_doctor.pk == doc.pk %}selected{% endif %}>
+                    {{ doc.display_name }} (₹{{ doc.consultation_fee }})
+                  </option>
+                {% endfor %}
+              </select>
+              {% if selected_spec and not doctors %}
+                <div class="form-text text-danger">No doctors listed for this specialization yet.</div>
+              {% endif %}
+            </div>
+
+            {# Step 3: Date (enabled once doctor is selected) #}
+            <div class="col-md-4">
+              <label for="dateInput" class="form-label fw-semibold">
+                3. Appointment Date
+              </label>
+              <input type="date"
+                     name="date"
+                     id="dateInput"
+                     class="form-control"
+                     min="{{ today|date:'Y-m-d' }}"
+                     value="{% if selected_date %}{{ selected_date|date:'Y-m-d' }}{% endif %}"
+                     {% if not selected_doctor %}disabled{% endif %}
+                     onchange="this.form.submit();">
+            </div>
+
+          </div>
+
+          <div class="mt-3 d-flex justify-content-end">
+            <button type="submit" class="btn btn-outline-primary btn-sm">
+              <i class="bi bi-search me-1"></i> Check Free Slots
+            </button>
+          </div>
+        </form>
+
+        {# Show selected doctor's details & weekly schedule to help pick a date #}
+        {% if selected_doctor %}
+          <div class="bg-light border rounded p-3 mt-3">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+              <div>
+                <strong>{{ selected_doctor.display_name }}</strong>
+                <span class="badge bg-primary ms-1">{{ selected_doctor.specialization.name }}</span>
+                <span class="text-muted small ms-2">{{ selected_doctor.qualification }}</span>
+              </div>
+              <span class="fw-semibold text-success">Fee: ₹{{ selected_doctor.consultation_fee }}</span>
+            </div>
+            <div class="small">
+              <span class="text-secondary fw-semibold me-1">Weekly Hours:</span>
+              {% if doctor_availability %}
+                {% for av in doctor_availability %}
+                  <span class="badge bg-white text-dark border me-1">
+                    {{ av.get_day_of_week_display|slice:":3" }} {{ av.start_time|time:"h:i A" }}–{{ av.end_time|time:"h:i A" }}
+                  </span>
+                {% endfor %}
+              {% else %}
+                <span class="text-muted">No weekly availability set yet.</span>
+              {% endif %}
+            </div>
+          </div>
+        {% endif %}
+      </div>
+    </div>
+
+    {# ── Step 4: Free 30-Minute Slots (POST form) ── #}
+    {% if selected_doctor and selected_date %}
+      <div class="card shadow-sm">
+        <div class="card-header bg-white d-flex justify-content-between align-items-center">
+          <h5 class="mb-0">
+            <i class="bi bi-clock me-2 text-primary"></i>
+            4. Available 30-Minute Slots for {{ selected_date|date:"D, d M Y" }}
+          </h5>
+          {% if free_slots %}
+            <span class="badge bg-success">{{ free_slots|length }} free</span>
+          {% endif %}
+        </div>
+
+        <div class="card-body p-4">
+          {% if date_warning %}
+            <div class="alert alert-danger mb-0">
+              <i class="bi bi-exclamation-triangle me-1"></i> {{ date_warning }}
+            </div>
+          {% elif free_slots %}
+            <form method="post">
+              {% csrf_token %}
+              <input type="hidden" name="specialization" value="{{ selected_spec.pk }}">
+              <input type="hidden" name="doctor" value="{{ selected_doctor.pk }}">
+              <input type="hidden" name="appt_date" value="{{ selected_date|date:'Y-m-d' }}">
+
+              <p class="text-muted small mb-3">Select one of the free time slots below:</p>
+
+              <div class="row g-2 mb-4">
+                {% for slot in free_slots %}
+                  <div class="col-6 col-sm-4 col-md-3">
+                    <input type="radio"
+                           class="btn-check"
+                           name="time_slot"
+                           id="slot_{{ forloop.counter }}"
+                           value="{{ slot|time:'H:i' }}"
+                           {% if forloop.first %}checked{% endif %}
+                           required>
+                    <label class="btn btn-outline-primary w-100" for="slot_{{ forloop.counter }}">
+                      <i class="bi bi-clock me-1"></i> {{ slot|time:"h:i A" }}
+                    </label>
+                  </div>
+                {% endfor %}
+              </div>
+
+              <div class="d-grid d-sm-flex justify-content-sm-end">
+                <button type="submit" class="btn btn-primary px-4">
+                  <i class="bi bi-check-circle me-1"></i> Confirm Booking
+                </button>
+              </div>
+            </form>
+          {% else %}
+            <div class="alert alert-info mb-0">
+              <i class="bi bi-info-circle me-1"></i>
+              No free slots available on <strong>{{ selected_date|date:"D, d M Y" }}</strong>
+              (either outside the doctor's schedule or all slots are booked/past). Please pick another date.
+            </div>
+          {% endif %}
+        </div>
+      </div>
+    {% endif %}
+
+  </div>
+</div>
+{% endblock %}

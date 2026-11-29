@@ -69,7 +69,27 @@
                   <i class="bi bi-house-door"></i> Dashboard
                 </a>
               </li>
-              {# Appointment / Prediction links will be added in later missions #}
+              <li class="nav-item">
+                <a class="nav-link" href="{% url 'appointments:patient_list' %}">
+                  <i class="bi bi-calendar-check"></i> My Appointments
+                </a>
+              </li>
+              <li class="nav-item">
+                <a class="nav-link" href="{% url 'doctors:list' %}">
+                  <i class="bi bi-heart-pulse"></i> Doctors
+                </a>
+              </li>
+              <li class="nav-item">
+                <a class="nav-link" href="{% url 'appointments:book' %}">
+                  <i class="bi bi-calendar-plus"></i> Book Appointment
+                </a>
+              </li>
+              <li class="nav-item">
+                <a class="nav-link" href="{% url 'billing:patient_list' %}">
+                  <i class="bi bi-receipt"></i> My Invoices
+                </a>
+              </li>
+              {# Prediction links will be added in later missions #}
             {% endif %}
 
             {# ── Doctor nav ── #}
@@ -77,6 +97,21 @@
               <li class="nav-item">
                 <a class="nav-link" href="{% url 'accounts:dashboard' %}">
                   <i class="bi bi-house-door"></i> Dashboard
+                </a>
+              </li>
+              <li class="nav-item">
+                <a class="nav-link" href="{% url 'appointments:doctor_list' %}">
+                  <i class="bi bi-calendar2-week"></i> Appointments
+                </a>
+              </li>
+              <li class="nav-item">
+                <a class="nav-link" href="{% url 'doctors:availability' %}">
+                  <i class="bi bi-calendar-week"></i> Availability
+                </a>
+              </li>
+              <li class="nav-item">
+                <a class="nav-link" href="{% url 'doctors:profile' %}">
+                  <i class="bi bi-person-vcard"></i> My Profile
                 </a>
               </li>
               {% if user.doctor_profile.is_head_doctor %}
@@ -96,8 +131,18 @@
                 </a>
               </li>
               <li class="nav-item">
+                <a class="nav-link" href="{% url 'doctors:list' %}">
+                  <i class="bi bi-heart-pulse"></i> Doctors
+                </a>
+              </li>
+              <li class="nav-item">
                 <a class="nav-link" href="{% url 'doctors:add_doctor' %}">
                   <i class="bi bi-person-plus"></i> Add Doctor
+                </a>
+              </li>
+              <li class="nav-item">
+                <a class="nav-link" href="{% url 'billing:admin_list' %}">
+                  <i class="bi bi-receipt-cutoff"></i> Invoices
                 </a>
               </li>
               <li class="nav-item">

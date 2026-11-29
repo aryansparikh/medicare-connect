@@ -79,6 +79,29 @@
                 <div class="invalid-feedback">{{ error }}</div>
               {% endfor %}
             </div>
+
+            <div class="col-md-6 mb-3">
+              <label for="{{ form.password.id_for_label }}" class="form-label fw-semibold">Temporary Password *</label>
+              <input type="password" name="password" id="{{ form.password.id_for_label }}"
+                     class="form-control {% if form.password.errors %}is-invalid{% endif %}"
+                     autocomplete="new-password" required>
+              {% if form.password.help_text %}
+                <div class="form-text">{{ form.password.help_text }}</div>
+              {% endif %}
+              {% for error in form.password.errors %}
+                <div class="invalid-feedback">{{ error }}</div>
+              {% endfor %}
+            </div>
+
+            <div class="col-md-6 mb-3">
+              <label for="{{ form.confirm_password.id_for_label }}" class="form-label fw-semibold">Confirm Password *</label>
+              <input type="password" name="confirm_password" id="{{ form.confirm_password.id_for_label }}"
+                     class="form-control {% if form.confirm_password.errors %}is-invalid{% endif %}"
+                     autocomplete="new-password" required>
+              {% for error in form.confirm_password.errors %}
+                <div class="invalid-feedback">{{ error }}</div>
+              {% endfor %}
+            </div>
           </div>
 
           <h5 class="border-bottom pb-2 mb-3 mt-3 text-secondary">
@@ -130,14 +153,6 @@
               {% for error in form.experience_years.errors %}
                 <div class="invalid-feedback">{{ error }}</div>
               {% endfor %}
-            </div>
-          </div>
-
-          <div class="alert alert-info d-flex align-items-center mt-3" role="alert">
-            <i class="bi bi-info-circle-fill me-2 fs-5"></i>
-            <div>
-              The new account is created as a <strong>Doctor</strong> with <code>is_head_doctor = False</code>.
-              A secure temporary password will be generated, and the doctor will be forced to change it on their first login.
             </div>
           </div>
 

@@ -12,6 +12,17 @@ import re
 
 from django.conf import settings
 from django.db import models
+from django.db.models.signals import post_delete
+
+from accounts.models import delete_profile_user
+
+# Match a leading "Dr" or "Dr." title prefix (not names like "Drew")
+_DR_PREFIX_RE = re.compile(r'^dr(?:\.\s*|\s+|$)', flags=re.IGNORECASE)
+
+
+def strip_dr_prefix(name):
+    """Strip a leading 'Dr' or 'Dr.' prefix from a name."""
+    return _DR_PREFIX_RE.sub('', name.strip()).strip()
 
 
 # ── Specialization ────────────────────────────────────────────────────────────
@@ -79,11 +90,8 @@ class Doctor(models.Model):
         (case-insensitive, with or without a full stop).
         """
         full_name = (self.user.get_full_name() or self.user.username).strip()
-        match = re.match(r'^dr\.?\s*', full_name, flags=re.IGNORECASE)
-        if match and match.group(0):
-            remainder = full_name[match.end():].strip()
-            return f"Dr. {remainder}" if remainder else "Dr."
-        return f"Dr. {full_name}"
+        clean_name = strip_dr_prefix(full_name)
+        return f'Dr. {clean_name}' if clean_name else 'Dr.'
 
     def __str__(self):
         return f'{self.display_name} ({self.specialization})'
@@ -137,3 +145,7 @@ class Availability(models.Model):
                 name='unique_doctor_day_start',
             )
         ]
+
+
+# Deleting a Doctor profile (e.g. via Django admin) also removes its User account
+post_delete.connect(delete_profile_user, sender=Doctor)

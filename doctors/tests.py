@@ -13,12 +13,14 @@ Run with:
     python manage.py test doctors
 """
 
+from datetime import time
+
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import TestCase
 from django.urls import reverse
 
-from doctors.models import Doctor, Specialization
+from doctors.models import Availability, Doctor, Specialization
 
 User = get_user_model()
 
@@ -143,6 +145,8 @@ class AddDoctorSecurityAndCreationTests(DoctorsBaseTestCase):
             'last_name': 'Kent',
             'email': 'dr.clark@example.com',
             'contact_no': '9876543210',
+            'password': 'TempDoctorPass123!',
+            'confirm_password': 'TempDoctorPass123!',
             'specialization': self.spec.id,
             'qualification': 'MBBS, MS',
             'consultation_fee': '450.00',
@@ -163,11 +167,25 @@ class AddDoctorSecurityAndCreationTests(DoctorsBaseTestCase):
         self.assertEqual(new_user.role, User.DOCTOR)
         self.assertEqual(new_user.first_name, 'Clark')
         self.assertEqual(new_user.email, 'dr.clark@example.com')
+        self.assertTrue(new_user.check_password('TempDoctorPass123!'))
 
         new_doctor = Doctor.objects.get(user=new_user)
         self.assertEqual(new_doctor.specialization, self.spec)
         self.assertFalse(new_doctor.is_head_doctor, 'New doctor must NEVER be head doctor')
         self.assertTrue(new_doctor.must_change_password, 'New doctor must be forced to change password')
+
+    def test_password_mismatch_shows_error(self):
+        """Mismatched passwords must prevent creation and return form error."""
+        self.client.force_login(self.head_doc_user)
+        mismatched_data = {
+            **self.doctor_data,
+            'username': 'mismatch_user',
+            'confirm_password': 'DifferentPassword456!',
+        }
+        response = self.client.post(self.add_doctor_url, mismatched_data)
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(User.objects.filter(username='mismatch_user').exists())
+        self.assertContains(response, 'Passwords do not match.')
 
     def test_admin_creates_new_doctor_successfully(self):
         """Admin can also submit valid data to create a new doctor."""
@@ -365,6 +383,8 @@ class DoctorDisplayNameTests(TestCase):
             'last_name': 'Rathod',
             'email': 'arvind@example.com',
             'contact_no': '9988776655',
+            'password': 'TempPass123!',
+            'confirm_password': 'TempPass123!',
             'specialization': self.spec.id,
             'qualification': 'MBBS',
             'consultation_fee': '500.00',
@@ -374,3 +394,351 @@ class DoctorDisplayNameTests(TestCase):
         self.assertTrue(form.is_valid(), form.errors)
         self.assertEqual(form.cleaned_data['first_name'], 'Arvind')
         self.assertEqual(form.cleaned_data['last_name'], 'Rathod')
+
+    def test_names_starting_with_dr_letters_not_mangled(self):
+        """Names like 'Drew Carey' must not have 'Dr' stripped."""
+        user = User.objects.create_user(
+            username='drew_carey',
+            password='TestPassword123!',
+            first_name='Drew',
+            last_name='Carey',
+            role=User.DOCTOR,
+        )
+        doctor = Doctor.objects.create(
+            user=user,
+            specialization=self.spec,
+            qualification='MBBS',
+            consultation_fee=300.0,
+        )
+        self.assertEqual(doctor.display_name, 'Dr. Drew Carey')
+
+    def test_dashboard_and_navbar_show_single_dr_prefix(self):
+        """Templates must render display_name without duplicating 'Dr.'."""
+        user = User.objects.create_user(
+            username='dr_prefix_dash',
+            password='TestPassword123!',
+            first_name='Dr. Arvind',
+            last_name='Rathod',
+            role=User.DOCTOR,
+        )
+        Doctor.objects.create(
+            user=user,
+            specialization=self.spec,
+            qualification='MBBS',
+            consultation_fee=300.0,
+        )
+        self.client.force_login(user)
+        response = self.client.get(reverse('accounts:dashboard'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Dr. Arvind Rathod')
+        self.assertNotContains(response, 'Dr. Dr.')
+
+
+class DoctorDeletionUsernameReuseTests(DoctorsBaseTestCase):
+    """
+    Deleting a Doctor (or its User) from Django admin must allow reusing
+    the same username and email immediately afterward.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.superuser = User.objects.create_superuser(
+            username='superadmin',
+            password='SuperPassword123!',
+            email='super@example.com',
+            role=User.ADMIN,
+        )
+        self.doctor_payload = {
+            'username': 'reusable_doc',
+            'first_name': 'Krish',
+            'last_name': 'Kulkarni',
+            'email': 'krishk@example.com',
+            'contact_no': '9876543210',
+            'password': 'TempDocPass123!',
+            'confirm_password': 'TempDocPass123!',
+            'specialization': self.spec.id,
+            'qualification': 'MBBS',
+            'consultation_fee': '500.00',
+            'experience_years': '5',
+        }
+
+    def test_delete_doctor_in_admin_allows_recreating_same_username(self):
+        """Deleting a Doctor in Django admin must also remove its User row."""
+        # Create doctor via Add Doctor page
+        self.client.force_login(self.superuser)
+        self.client.post(self.add_doctor_url, self.doctor_payload)
+        doctor = Doctor.objects.get(user__username='reusable_doc')
+
+        # Delete the Doctor object via Django admin single-object delete view
+        delete_url = reverse('admin:doctors_doctor_delete', args=[doctor.pk])
+        resp = self.client.post(delete_url, {'post': 'yes'})
+        self.assertEqual(resp.status_code, 302)
+
+        self.assertFalse(Doctor.objects.filter(pk=doctor.pk).exists())
+        self.assertFalse(User.objects.filter(username='reusable_doc').exists())
+
+        # Now recreating a doctor with the exact same username & email must succeed
+        resp2 = self.client.post(self.add_doctor_url, self.doctor_payload, follow=True)
+        self.assertEqual(resp2.status_code, 200)
+        self.assertTrue(Doctor.objects.filter(user__username='reusable_doc').exists())
+
+    def test_bulk_delete_doctor_in_admin_allows_recreating_same_username(self):
+        """Bulk 'Delete selected doctors' action in Django admin must also delete linked Users."""
+        self.client.force_login(self.superuser)
+        self.client.post(self.add_doctor_url, self.doctor_payload)
+        doctor = Doctor.objects.get(user__username='reusable_doc')
+
+        changelist_url = reverse('admin:doctors_doctor_changelist')
+        resp = self.client.post(changelist_url, {
+            'action': 'delete_selected',
+            '_selected_action': [str(doctor.pk)],
+            'post': 'yes',
+        })
+        self.assertEqual(resp.status_code, 302)
+
+        self.assertFalse(Doctor.objects.filter(pk=doctor.pk).exists())
+        self.assertFalse(User.objects.filter(username='reusable_doc').exists())
+
+    def test_delete_doctor_user_in_admin_allows_recreating_same_username(self):
+        """Deleting the User directly in Django admin must cleanly delete both User and Doctor."""
+        self.client.force_login(self.superuser)
+        self.client.post(self.add_doctor_url, self.doctor_payload)
+        user = User.objects.get(username='reusable_doc')
+
+        delete_url = reverse('admin:accounts_user_delete', args=[user.pk])
+        resp = self.client.post(delete_url, {'post': 'yes'})
+        self.assertEqual(resp.status_code, 302)
+
+        self.assertFalse(User.objects.filter(username='reusable_doc').exists())
+        self.assertFalse(Doctor.objects.filter(user_id=user.pk).exists())
+
+        resp2 = self.client.post(self.add_doctor_url, self.doctor_payload, follow=True)
+        self.assertEqual(resp2.status_code, 200)
+        self.assertTrue(Doctor.objects.filter(user__username='reusable_doc').exists())
+
+
+class DoctorProfileTests(DoctorsBaseTestCase):
+    """Tests for the doctor profile view (Mission 2B)."""
+
+    def setUp(self):
+        super().setUp()
+        self.profile_url = reverse('doctors:profile')
+
+    def test_only_doctors_can_access_profile_page(self):
+        # Anonymous -> login redirect
+        resp = self.client.get(self.profile_url)
+        self.assertRedirects(resp, f'{self.login_url}?next={self.profile_url}',
+                             fetch_redirect_response=False)
+
+        # Patient -> 403
+        self.client.force_login(self.patient_user)
+        self.assertEqual(self.client.get(self.profile_url).status_code, 403)
+
+        # Admin -> 403
+        self.client.force_login(self.admin_user)
+        self.assertEqual(self.client.get(self.profile_url).status_code, 403)
+
+    def test_doctor_can_view_and_edit_profile(self):
+        self.client.force_login(self.regular_doc_user)
+        get_resp = self.client.get(self.profile_url)
+        self.assertEqual(get_resp.status_code, 200)
+        self.assertContains(get_resp, self.spec.name)
+
+        post_resp = self.client.post(self.profile_url, {
+            'qualification': 'MBBS, MD (Cardiology)',
+            'consultation_fee': '750.00',
+            'experience_years': '8',
+        }, follow=True)
+        self.assertEqual(post_resp.status_code, 200)
+
+        self.regular_doctor.refresh_from_db()
+        self.assertEqual(self.regular_doctor.qualification, 'MBBS, MD (Cardiology)')
+        self.assertEqual(float(self.regular_doctor.consultation_fee), 750.00)
+        self.assertEqual(self.regular_doctor.experience_years, 8)
+        self.assertEqual(self.regular_doctor.specialization, self.spec)
+
+    def test_negative_consultation_fee_rejected(self):
+        self.client.force_login(self.regular_doc_user)
+        resp = self.client.post(self.profile_url, {
+            'qualification': 'MBBS',
+            'consultation_fee': '-50.00',
+            'experience_years': '3',
+        })
+        self.assertEqual(resp.status_code, 200)
+        self.regular_doctor.refresh_from_db()
+        self.assertEqual(float(self.regular_doctor.consultation_fee), 300.00)
+
+
+class DoctorAvailabilityTests(DoctorsBaseTestCase):
+    """Tests for weekly availability creation, validation, and role protection (Mission 2B)."""
+
+    def setUp(self):
+        super().setUp()
+        self.availability_url = reverse('doctors:availability')
+
+    def test_only_doctors_can_open_availability_page(self):
+        """Anonymous users redirect to login; patients and admins get 403."""
+        resp = self.client.get(self.availability_url)
+        self.assertRedirects(resp, f'{self.login_url}?next={self.availability_url}',
+                             fetch_redirect_response=False)
+
+        self.client.force_login(self.patient_user)
+        self.assertEqual(self.client.get(self.availability_url).status_code, 403)
+
+        self.client.force_login(self.admin_user)
+        self.assertEqual(self.client.get(self.availability_url).status_code, 403)
+
+        self.client.force_login(self.regular_doc_user)
+        doc_resp = self.client.get(self.availability_url)
+        self.assertEqual(doc_resp.status_code, 200)
+        self.assertContains(doc_resp, 'id="clockFace"')
+        self.assertContains(doc_resp, 'id="amBtn"')
+        self.assertContains(doc_resp, 'id="pmBtn"')
+
+    def test_doctor_can_add_and_remove_availability(self):
+        self.client.force_login(self.regular_doc_user)
+        resp = self.client.post(self.availability_url, {
+            'day_of_week': 0,  # Monday
+            'start_time': '09:00',
+            'end_time': '12:00',
+        }, follow=True)
+        self.assertEqual(resp.status_code, 200)
+        slot = Availability.objects.get(doctor=self.regular_doctor, day_of_week=0)
+        self.assertEqual(slot.start_time, time(9, 0))
+        self.assertEqual(slot.end_time, time(12, 0))
+
+        # Remove slot via POST
+        delete_url = reverse('doctors:delete_availability', args=[slot.pk])
+        del_resp = self.client.post(delete_url, follow=True)
+        self.assertEqual(del_resp.status_code, 200)
+        self.assertFalse(Availability.objects.filter(pk=slot.pk).exists())
+
+    def test_doctor_cannot_delete_another_doctors_availability(self):
+        other_slot = Availability.objects.create(
+            doctor=self.head_doctor,
+            day_of_week=1,
+            start_time=time(10, 0),
+            end_time=time(13, 0),
+        )
+        self.client.force_login(self.regular_doc_user)
+        delete_url = reverse('doctors:delete_availability', args=[other_slot.pk])
+        self.assertEqual(self.client.post(delete_url).status_code, 404)
+        self.assertTrue(Availability.objects.filter(pk=other_slot.pk).exists())
+
+    def test_end_time_not_after_start_time_rejected(self):
+        """Equal or earlier end times must be rejected."""
+        self.client.force_login(self.regular_doc_user)
+
+        for bad_end in ('09:00', '08:00'):
+            resp = self.client.post(self.availability_url, {
+                'day_of_week': 0,
+                'start_time': '09:00',
+                'end_time': bad_end,
+            })
+            self.assertEqual(resp.status_code, 200)
+            self.assertContains(resp, 'End time must be after start time.')
+        self.assertEqual(Availability.objects.filter(doctor=self.regular_doctor).count(), 0)
+
+    def test_overlapping_ranges_on_same_day_rejected(self):
+        """Overlapping time blocks on the same day must be rejected."""
+        Availability.objects.create(
+            doctor=self.regular_doctor,
+            day_of_week=2,  # Wednesday
+            start_time=time(9, 0),
+            end_time=time(12, 0),
+        )
+        self.client.force_login(self.regular_doc_user)
+
+        overlapping_ranges = [
+            ('09:00', '12:00'),  # exact duplicate
+            ('10:00', '13:00'),  # overlaps tail
+            ('08:00', '10:00'),  # overlaps head
+            ('10:00', '11:00'),  # contained inside
+            ('08:00', '14:00'),  # encloses existing
+        ]
+        for start, end in overlapping_ranges:
+            resp = self.client.post(self.availability_url, {
+                'day_of_week': 2,
+                'start_time': start,
+                'end_time': end,
+            })
+            self.assertEqual(resp.status_code, 200)
+            self.assertContains(resp, 'overlaps with an existing slot')
+
+        self.assertEqual(Availability.objects.filter(doctor=self.regular_doctor).count(), 1)
+
+    def test_adjacent_and_different_day_ranges_allowed(self):
+        """Back-to-back slots (12:00–14:00 after 09:00–12:00) and other days are allowed."""
+        Availability.objects.create(
+            doctor=self.regular_doctor,
+            day_of_week=0,
+            start_time=time(9, 0),
+            end_time=time(12, 0),
+        )
+        self.client.force_login(self.regular_doc_user)
+
+        # Adjacent slot on same day
+        self.client.post(self.availability_url, {
+            'day_of_week': 0,
+            'start_time': '12:00',
+            'end_time': '14:00',
+        })
+        # Same hours on another day
+        self.client.post(self.availability_url, {
+            'day_of_week': 1,
+            'start_time': '09:00',
+            'end_time': '12:00',
+        })
+        self.assertEqual(Availability.objects.filter(doctor=self.regular_doctor).count(), 3)
+
+
+class DoctorListAndDashboardTests(DoctorsBaseTestCase):
+    """Tests for patients' doctors list specialization filter and updated doctor dashboard."""
+
+    def setUp(self):
+        super().setUp()
+        self.other_spec = Specialization.objects.exclude(pk=self.spec.pk).first()
+        if not self.other_spec:
+            self.other_spec = Specialization.objects.create(name='Neurologist')
+
+        # Reassign regular_doctor to a second specialization so we can test filtering
+        self.regular_doctor.specialization = self.other_spec
+        self.regular_doctor.save()
+        self.head_doc_user.first_name = 'Arvind'
+        self.head_doc_user.last_name = 'Rathod'
+        self.head_doc_user.save()
+        self.regular_doc_user.first_name = 'Neha'
+        self.regular_doc_user.last_name = 'Verma'
+        self.regular_doc_user.save()
+
+        self.list_url = reverse('doctors:list')
+
+    def test_patient_can_view_all_doctors_and_filter_by_specialization(self):
+        self.client.force_login(self.patient_user)
+
+        # Unfiltered list shows both doctors
+        all_resp = self.client.get(self.list_url)
+        self.assertEqual(all_resp.status_code, 200)
+        self.assertContains(all_resp, 'Dr. Arvind Rathod')
+        self.assertContains(all_resp, 'Dr. Neha Verma')
+
+        # Filtered by head doctor's specialization
+        filtered_resp = self.client.get(self.list_url, {'specialization': self.spec.pk})
+        self.assertEqual(filtered_resp.status_code, 200)
+        self.assertContains(filtered_resp, 'Dr. Arvind Rathod')
+        self.assertNotContains(filtered_resp, 'Dr. Neha Verma')
+
+        # Filtered by regular doctor's specialization
+        other_resp = self.client.get(self.list_url, {'specialization': self.other_spec.pk})
+        self.assertEqual(other_resp.status_code, 200)
+        self.assertContains(other_resp, 'Dr. Neha Verma')
+        self.assertNotContains(other_resp, 'Dr. Arvind Rathod')
+
+    def test_doctor_dashboard_shows_name_specialization_and_links(self):
+        self.client.force_login(self.regular_doc_user)
+        resp = self.client.get(reverse('accounts:dashboard'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'Dr. Neha Verma')
+        self.assertContains(resp, self.other_spec.name)
+        self.assertContains(resp, reverse('doctors:profile'))
+        self.assertContains(resp, reverse('doctors:availability'))

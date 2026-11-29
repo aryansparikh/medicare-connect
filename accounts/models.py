@@ -58,3 +58,17 @@ class User(AbstractUser):
 
     def __str__(self):
         return f'{self.username} ({self.get_role_display()})'
+
+
+def delete_profile_user(sender, instance, using, origin, **kwargs):
+    """
+    Delete the linked User when a Doctor or Patient profile is deleted directly
+    (e.g. from Django admin) so the username and email are freed up.
+    Skip if the deletion already originated from User.
+    """
+    if isinstance(origin, User) or (
+        isinstance(origin, models.QuerySet) and origin.model is User
+    ):
+        return
+    if instance.user_id:
+        User.objects.using(using).filter(pk=instance.user_id).delete()

@@ -8,14 +8,13 @@ Forms for the doctors app:
   AvailabilityForm  — doctor adds a weekly availability block.
 """
 
-import re
 import secrets
 import string
 
 from django import forms
 from django.contrib.auth import get_user_model
 
-from .models import Doctor, Availability, Specialization
+from .models import Doctor, Availability, Specialization, strip_dr_prefix
 
 User = get_user_model()
 
@@ -45,6 +44,17 @@ class AddDoctorForm(forms.Form):
     last_name  = forms.CharField(max_length=50,  label='Last name')
     email      = forms.EmailField(label='Email address')
     contact_no = forms.CharField(max_length=15, required=False, label='Phone number')
+    password   = forms.CharField(
+        widget=forms.PasswordInput,
+        min_length=6,
+        label='Temporary Password',
+        help_text='Initial password for the doctor (they must change it on first login).',
+    )
+    confirm_password = forms.CharField(
+        widget=forms.PasswordInput,
+        min_length=6,
+        label='Confirm Temporary Password',
+    )
 
     # ── Doctor profile fields ──
     specialization  = forms.ModelChoiceField(
@@ -59,13 +69,17 @@ class AddDoctorForm(forms.Form):
                                           label='Experience (years)')
 
     def clean_first_name(self):
-        first_name = self.cleaned_data.get('first_name', '').strip()
         # Strip leading "Dr." or "Dr" so the name is saved without the prefix
-        return re.sub(r'^dr\.?\s*', '', first_name, flags=re.IGNORECASE).strip()
+        first_name = strip_dr_prefix(self.cleaned_data.get('first_name', ''))
+        if not first_name:
+            raise forms.ValidationError('Please enter a valid first name.')
+        return first_name
 
     def clean_last_name(self):
-        last_name = self.cleaned_data.get('last_name', '').strip()
-        return re.sub(r'^dr\.?\s*', '', last_name, flags=re.IGNORECASE).strip()
+        last_name = strip_dr_prefix(self.cleaned_data.get('last_name', ''))
+        if not last_name:
+            raise forms.ValidationError('Please enter a valid last name.')
+        return last_name
 
     def clean_username(self):
         username = self.cleaned_data['username']
@@ -79,22 +93,40 @@ class AddDoctorForm(forms.Form):
             raise forms.ValidationError('A user with that email already exists.')
         return email
 
+    def clean(self):
+        cleaned_data = super().clean()
+        p1 = cleaned_data.get('password')
+        p2 = cleaned_data.get('confirm_password')
+        if p1 and p2 and p1 != p2:
+            self.add_error('confirm_password', 'Passwords do not match.')
+        return cleaned_data
+
 
 # ── Doctor profile edit ───────────────────────────────────────────────────────
 
 class DoctorProfileForm(forms.ModelForm):
     """
-    Lets a doctor edit their professional details.
-    Excludes: user, is_head_doctor, must_change_password (not editable by doctor).
+    Lets a doctor view/edit their qualification, consultation fee, and experience.
+    Specialization, user, is_head_doctor, and must_change_password are not editable here.
     """
 
     class Meta:
         model  = Doctor
-        fields = ['specialization', 'qualification', 'consultation_fee', 'experience_years']
+        fields = ['qualification', 'consultation_fee', 'experience_years']
+        widgets = {
+            'consultation_fee': forms.NumberInput(attrs={'min': '0', 'step': '0.01'}),
+            'experience_years': forms.NumberInput(attrs={'min': '0'}),
+        }
         labels = {
             'consultation_fee': 'Consultation fee (₹)',
             'experience_years': 'Experience (years)',
         }
+
+    def clean_consultation_fee(self):
+        fee = self.cleaned_data.get('consultation_fee')
+        if fee is not None and fee < 0:
+            raise forms.ValidationError('Consultation fee cannot be negative.')
+        return fee
 
 
 # ── Availability form ─────────────────────────────────────────────────────────
@@ -110,8 +142,8 @@ class AvailabilityForm(forms.ModelForm):
         model  = Availability
         fields = ['day_of_week', 'start_time', 'end_time']
         widgets = {
-            'start_time': forms.TimeInput(attrs={'type': 'time'}),
-            'end_time':   forms.TimeInput(attrs={'type': 'time'}),
+            'start_time': forms.TimeInput(attrs={'type': 'time'}, format='%H:%M'),
+            'end_time':   forms.TimeInput(attrs={'type': 'time'}, format='%H:%M'),
         }
         labels = {
             'day_of_week': 'Day',
@@ -140,6 +172,8 @@ class AvailabilityForm(forms.ModelForm):
                 doctor=self.doctor,
                 day_of_week=day,
             )
+            if self.instance and self.instance.pk:
+                existing_slots = existing_slots.exclude(pk=self.instance.pk)
             # Overlap formula: new_start < existing_end AND new_end > existing_start
             for slot in existing_slots:
                 if start < slot.end_time and end > slot.start_time:

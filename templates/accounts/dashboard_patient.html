@@ -17,7 +17,8 @@
         <i class="bi bi-calendar-check fs-1 text-primary"></i>
         <h5 class="card-title mt-2">My Appointments</h5>
         <p class="card-text text-muted">View and manage your upcoming appointments.</p>
-        <a href="#" class="btn btn-primary btn-sm disabled">Coming soon</a>
+        <a href="{% url 'appointments:patient_list' %}" class="btn btn-primary btn-sm">View Appointments</a>
+        <a href="{% url 'appointments:book' %}" class="btn btn-outline-primary btn-sm ms-1">Book New</a>
       </div>
     </div>
   </div>
@@ -37,7 +38,7 @@
         <i class="bi bi-receipt fs-1 text-warning"></i>
         <h5 class="card-title mt-2">My Invoices</h5>
         <p class="card-text text-muted">View billing history and payment status.</p>
-        <a href="#" class="btn btn-warning btn-sm disabled">Coming soon</a>
+        <a href="{% url 'billing:patient_list' %}" class="btn btn-primary btn-sm">View Invoices</a>
       </div>
     </div>
   </div>
