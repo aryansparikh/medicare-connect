@@ -82,9 +82,63 @@ def get_free_slots(doctor, appt_date):
     return free_slots
 
 
+def _ensure_booking_invoice(appointment, doctor, reset_if_exists=False):
+    """
+    Ensure a Billing record exists at booking time using get_or_create so there
+    is never more than one per appointment. When reusing a previously cancelled
+    appointment slot, reset any prior void/refunded invoice back to unpaid.
+    """
+    invoice, created = Billing.objects.get_or_create(
+        appointment=appointment,
+        defaults={
+            'amount': doctor.consultation_fee,
+            'payment_status': Billing.UNPAID,
+        },
+    )
+    if not created and reset_if_exists:
+        invoice.amount = doctor.consultation_fee
+        invoice.payment_status = Billing.UNPAID
+        invoice.payment_method = ''
+        invoice.transaction_id = ''
+        invoice.paid_at = None
+        invoice.save(
+            update_fields=[
+                'amount',
+                'payment_status',
+                'payment_method',
+                'transaction_id',
+                'paid_at',
+            ]
+        )
+    return invoice
+
+
+def _handle_cancellation_invoice(locked_appt):
+    """
+    When an appointment is cancelled:
+      - an unpaid invoice becomes 'void'
+      - a paid invoice becomes 'refunded' (simulated)
+    """
+    invoice = (
+        Billing.objects
+        .select_for_update()
+        .filter(appointment=locked_appt)
+        .first()
+    )
+    if invoice is None:
+        return
+    if invoice.payment_status == Billing.UNPAID:
+        invoice.payment_status = Billing.VOID
+        invoice.save(update_fields=['payment_status'])
+    elif invoice.payment_status == Billing.PAID:
+        invoice.payment_status = Billing.REFUNDED
+        invoice.save(update_fields=['payment_status'])
+
+
 def book_appointment(patient, doctor, appt_date, time_slot):
     """
     Validate and book a 30-minute appointment slot inside transaction.atomic().
+    Creates one unpaid Billing record in the same transaction (via get_or_create).
 
     Raises BookingError with one of:
       - "Cannot book a past time"
@@ -124,10 +178,11 @@ def book_appointment(patient, doctor, appt_date, time_slot):
             existing.patient = patient
             existing.status = Appointment.SCHEDULED
             existing.save(update_fields=['patient', 'status'])
+            _ensure_booking_invoice(existing, doctor, reset_if_exists=True)
             return existing
 
         try:
-            return Appointment.objects.create(
+            appointment = Appointment.objects.create(
                 patient=patient,
                 doctor=doctor,
                 appt_date=appt_date,
@@ -137,12 +192,42 @@ def book_appointment(patient, doctor, appt_date, time_slot):
         except IntegrityError:
             raise BookingError('Slot already booked')
 
+        _ensure_booking_invoice(appointment, doctor)
+        return appointment
+
+
+def cancel_patient_appointment(patient, appointment):
+    """
+    Cancel a patient's own upcoming scheduled appointment inside transaction.atomic(),
+    voiding an unpaid invoice or refunding a paid invoice.
+    """
+    with transaction.atomic():
+        locked_appt = (
+            Appointment.objects
+            .select_for_update()
+            .get(pk=appointment.pk, patient=patient)
+        )
+
+        if locked_appt.status != Appointment.SCHEDULED:
+            raise BookingError('Only scheduled appointments can be cancelled.')
+
+        if not locked_appt.is_upcoming:
+            raise BookingError('Past appointments cannot be cancelled.')
+
+        locked_appt.status = Appointment.CANCELLED
+        locked_appt.save(update_fields=['status'])
+        _handle_cancellation_invoice(locked_appt)
+
+    return locked_appt
+
 
 def update_appointment_status(doctor, appointment, new_status):
     """
     Update a scheduled appointment's status for its owning doctor inside
-    transaction.atomic(). When marked completed, automatically creates one
-    unpaid Billing record equal to the doctor's consultation_fee.
+    transaction.atomic().
+      - When marked completed, ensures a Billing record exists (invoices are
+        normally created at booking time).
+      - When marked cancelled, voids an unpaid invoice or refunds a paid invoice.
     """
     if new_status not in (Appointment.COMPLETED, Appointment.CANCELLED):
         raise BookingError('Invalid status action.')
@@ -166,7 +251,7 @@ def update_appointment_status(doctor, appointment, new_status):
         locked_appt.save(update_fields=['status'])
 
         if new_status == Appointment.COMPLETED:
-            # OneToOne + get_or_create guarantees at most one invoice per appointment
+            # Invoice is created at booking; completion only guarantees one exists
             Billing.objects.get_or_create(
                 appointment=locked_appt,
                 defaults={
@@ -174,5 +259,7 @@ def update_appointment_status(doctor, appointment, new_status):
                     'payment_status': Billing.UNPAID,
                 },
             )
+        elif new_status == Appointment.CANCELLED:
+            _handle_cancellation_invoice(locked_appt)
 
     return locked_appt

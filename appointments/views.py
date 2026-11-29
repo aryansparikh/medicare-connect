@@ -22,6 +22,7 @@ from .models import Appointment
 from .services import (
     BookingError,
     book_appointment,
+    cancel_patient_appointment,
     get_free_slots,
     update_appointment_status,
 )
@@ -182,17 +183,16 @@ def cancel_appointment_view(request, pk):
     """
     Cancel the logged-in patient's own upcoming scheduled appointment.
     Past appointments and other patients' appointments are rejected.
+    Unpaid invoices become void; paid invoices become refunded.
     """
     patient, _ = Patient.objects.get_or_create(user=request.user)
     appointment = get_object_or_404(Appointment, pk=pk, patient=patient)
 
-    if appointment.status != Appointment.SCHEDULED:
-        messages.error(request, 'Only scheduled appointments can be cancelled.')
-    elif not appointment.is_upcoming:
-        messages.error(request, 'Past appointments cannot be cancelled.')
+    try:
+        cancel_patient_appointment(patient, appointment)
+    except BookingError as exc:
+        messages.error(request, str(exc))
     else:
-        appointment.status = Appointment.CANCELLED
-        appointment.save(update_fields=['status'])
         messages.success(request, 'Appointment cancelled successfully.')
 
     return redirect('appointments:patient_list')
@@ -225,7 +225,8 @@ def doctor_appointments_view(request):
 def update_appointment_status_view(request, pk):
     """
     Allow the owning doctor to mark a scheduled appointment as completed or cancelled.
-    Completing an appointment atomically generates an unpaid Billing invoice.
+    Invoices are created at booking; completion ensures one exists and cancellation
+    voids unpaid or refunds paid invoices.
     """
     doctor = get_object_or_404(Doctor, user=request.user)
     appointment = get_object_or_404(Appointment, pk=pk, doctor=doctor)

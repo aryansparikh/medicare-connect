@@ -7,7 +7,7 @@
     <h2 class="mb-0">
       <i class="bi bi-receipt me-2 text-primary"></i>My Invoices
     </h2>
-    <p class="text-muted mb-0">Billing history for your completed consultations.</p>
+    <p class="text-muted mb-0">Billing history for your consultations.</p>
   </div>
 
   <div class="card border-warning shadow-sm">
@@ -35,6 +35,9 @@
               <th>Generated On</th>
               <th>Amount</th>
               <th>Status</th>
+              <th>Method</th>
+              <th>Transaction ID</th>
+              <th>Paid At</th>
             </tr>
           </thead>
           <tbody>
@@ -49,13 +52,32 @@
                   {{ inv.appointment.appt_date|date:"D, d M Y" }}
                   <div class="text-muted small">{{ inv.appointment.time_slot|time:"h:i A" }}</div>
                 </td>
-                <td>{{ inv.generated_on|date:"d M Y, h:i A" }}</td>
+                <td class="small text-muted">{{ inv.generated_on|date:"d M Y, h:i A" }}</td>
                 <td class="fw-semibold">₹{{ inv.amount }}</td>
                 <td>
                   {% if inv.payment_status == 'paid' %}
                     <span class="badge bg-success">Paid</span>
-                  {% else %}
+                  {% elif inv.payment_status == 'unpaid' %}
                     <span class="badge bg-warning text-dark">Unpaid</span>
+                  {% elif inv.payment_status == 'refunded' %}
+                    <span class="badge bg-info text-dark">Refunded</span>
+                  {% elif inv.payment_status == 'void' %}
+                    <span class="badge bg-secondary">Void</span>
+                  {% endif %}
+                </td>
+                <td class="small">
+                  {% if inv.payment_method %}
+                    <span class="badge bg-light text-dark border">{{ inv.get_payment_method_display }}</span>
+                  {% else %}
+                    <span class="text-muted">—</span>
+                  {% endif %}
+                </td>
+                <td class="small text-muted">{{ inv.transaction_id|default:"—" }}</td>
+                <td class="small text-muted">
+                  {% if inv.paid_at %}
+                    {{ inv.paid_at|date:"d M Y, h:i A" }}
+                  {% else %}
+                    —
                   {% endif %}
                 </td>
               </tr>
