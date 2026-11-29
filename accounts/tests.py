@@ -18,7 +18,9 @@ Covers:
 from datetime import date, time, timedelta
 from decimal import Decimal
 
-from django.test import TestCase
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -626,4 +628,44 @@ class DashboardMetricsAndAccessTests(TestCase):
         self.client.force_login(self.admin_user)
         self.assertEqual(self.client.get(reverse('accounts:dashboard_patient')).status_code, 403)
         self.assertEqual(self.client.get(reverse('accounts:dashboard_doctor')).status_code, 403)
+
+
+# ── Mission 6B: seed_demo command tests ───────────────────────────────────────
+
+class SeedDemoCommandTests(TestCase):
+    """
+    Tests for seed_demo management command:
+      - Seeds admin, head doctor, 2 doctors with availability, 3 patients
+      - Creates appointments, billings (paid and unpaid), and symptom records
+      - Safe to run twice without duplicate key or record errors
+      - Fails with CommandError when DEBUG is False
+    """
+
+    @override_settings(DEBUG=True)
+    def test_seed_demo_executes_and_creates_records(self):
+        call_command('seed_demo')
+        self.assertTrue(User.objects.filter(username='admin_demo', role=User.ADMIN).exists())
+        self.assertTrue(Doctor.objects.filter(user__username='dr_rathod', is_head_doctor=True).exists())
+        self.assertTrue(Doctor.objects.filter(user__username='dr_neha').exists())
+        self.assertTrue(Doctor.objects.filter(user__username='dr_rajesh').exists())
+        self.assertTrue(Patient.objects.filter(user__username='patient_rahul').exists())
+        self.assertTrue(Patient.objects.filter(user__username='patient_priya').exists())
+        self.assertTrue(Patient.objects.filter(user__username='patient_amit').exists())
+        self.assertGreaterEqual(Appointment.objects.count(), 5)
+        self.assertGreaterEqual(Billing.objects.count(), 3)
+        self.assertGreaterEqual(SymptomRecord.objects.count(), 3)
+
+    @override_settings(DEBUG=True)
+    def test_seed_demo_is_idempotent(self):
+        call_command('seed_demo')
+        user_count = User.objects.count()
+        call_command('seed_demo')
+        self.assertEqual(User.objects.count(), user_count)
+
+    @override_settings(DEBUG=False)
+    def test_seed_demo_fails_when_debug_is_false(self):
+        with self.assertRaises(CommandError) as ctx:
+            call_command('seed_demo')
+        self.assertIn("DEBUG is False", str(ctx.exception))
+
 

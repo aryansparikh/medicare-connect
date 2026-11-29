@@ -13,11 +13,11 @@
   </div>
 
   {# ── Specialization filter form ── #}
-  <form method="get" class="d-flex align-items-center gap-2">
+  <form method="get" class="d-flex flex-wrap align-items-center gap-2">
     <label for="specializationFilter" class="form-label mb-0 fw-semibold text-nowrap">
       Specialization:
     </label>
-    <select name="specialization" id="specializationFilter" class="form-select form-select-sm" style="min-width: 210px;">
+    <select name="specialization" id="specializationFilter" class="form-select form-select-sm" style="min-width: 200px; max-width: 100%;">
       <option value="">All Specializations</option>
       {% for spec in specializations %}
         <option value="{{ spec.pk }}"
