@@ -2,33 +2,185 @@
 {% block title %}Doctor Dashboard – MediCare Connect{% endblock %}
 
 {% block content %}
-<div class="d-flex align-items-center mb-4">
-  <i class="bi bi-clipboard2-pulse fs-2 text-primary me-3"></i>
-  <div>
-    <h2 class="mb-1">
-      Welcome, {% if user.doctor_profile %}{{ user.doctor_profile.display_name }}{% else %}Dr. {{ user.get_full_name|default:user.username }}{% endif %}!
-    </h2>
-    <div class="d-flex flex-wrap align-items-center gap-2">
-      <span class="badge bg-info text-dark">{{ user.get_role_display }}</span>
-      {% if user.doctor_profile %}
-        <span class="badge bg-primary">{{ user.doctor_profile.specialization.name }}</span>
-        {% if user.doctor_profile.is_head_doctor %}
-          <span class="badge bg-warning text-dark">Head Doctor</span>
+<!-- Welcome Header -->
+<div class="d-flex align-items-center justify-content-between mb-4">
+  <div class="d-flex align-items-center">
+    <i class="bi bi-clipboard2-pulse fs-2 text-primary me-3"></i>
+    <div>
+      <h2 class="mb-1">
+        Welcome, {% if user.doctor_profile %}{{ user.doctor_profile.display_name }}{% else %}Dr. {{ user.get_full_name|default:user.username }}{% endif %}!
+      </h2>
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        <span class="badge bg-info text-dark">{{ user.get_role_display }}</span>
+        {% if user.doctor_profile %}
+          <span class="badge bg-primary">{{ user.doctor_profile.specialization.name }}</span>
+          {% if user.doctor_profile.is_head_doctor %}
+            <span class="badge bg-warning text-dark">Head Doctor</span>
+          {% endif %}
         {% endif %}
-      {% endif %}
+      </div>
+    </div>
+  </div>
+  <div>
+    <a href="{% url 'appointments:doctor_list' %}" class="btn btn-primary btn-sm">
+      <i class="bi bi-calendar2-week me-1"></i>All Appointments
+    </a>
+  </div>
+</div>
+
+<!-- Overview Metric Cards -->
+<div class="row g-3 mb-4">
+  <!-- Today's Appointments Count -->
+  <div class="col-md-4">
+    <div class="card shadow-sm border-0 border-start border-4 border-primary h-100 bg-white">
+      <div class="card-body">
+        <div class="d-flex align-items-center justify-content-between mb-2">
+          <span class="text-muted small text-uppercase fw-semibold">Today's Appointments</span>
+          <i class="bi bi-calendar-check fs-4 text-primary"></i>
+        </div>
+        <h3 class="fw-bold mb-1 text-primary">{{ today_appointments.count }}</h3>
+        <p class="text-muted small mb-0">Scheduled consultations for today</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Upcoming Appointments Count -->
+  <div class="col-md-4">
+    <div class="card shadow-sm border-0 border-start border-4 border-info h-100 bg-white">
+      <div class="card-body">
+        <div class="d-flex align-items-center justify-content-between mb-2">
+          <span class="text-muted small text-uppercase fw-semibold">Upcoming Appointments</span>
+          <i class="bi bi-calendar2-week fs-4 text-info"></i>
+        </div>
+        <h3 class="fw-bold mb-1 text-info">{{ upcoming_appointments_count }}</h3>
+        <p class="text-muted small mb-0">Total future scheduled sessions</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Consultation Fee & Experience -->
+  <div class="col-md-4">
+    <div class="card shadow-sm border-0 border-start border-4 border-success h-100 bg-white">
+      <div class="card-body">
+        <div class="d-flex align-items-center justify-content-between mb-2">
+          <span class="text-muted small text-uppercase fw-semibold">Consultation Fee</span>
+          <i class="bi bi-cash-coin fs-4 text-success"></i>
+        </div>
+        <h3 class="fw-bold mb-1 text-success">
+          ₹{% if user.doctor_profile %}{{ user.doctor_profile.consultation_fee }}{% else %}0{% endif %}
+        </h3>
+        <p class="text-muted small mb-0">
+          {% if user.doctor_profile and user.doctor_profile.experience_years %}
+            {{ user.doctor_profile.experience_years }} years experience
+          {% else %}
+            Standard consultation rate
+          {% endif %}
+        </p>
+      </div>
     </div>
   </div>
 </div>
 
+<!-- Today's Appointments Section -->
+<div class="card shadow-sm border-0 mb-4 bg-white">
+  <div class="card-header bg-light py-3 d-flex justify-content-between align-items-center">
+    <h5 class="mb-0 fw-bold">
+      <i class="bi bi-calendar-day me-2 text-primary"></i>Today's Appointments
+    </h5>
+    <span class="badge bg-secondary">{{ today_appointments.count }} scheduled</span>
+  </div>
+  <div class="card-body p-0">
+    {% if today_appointments %}
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+          <thead class="table-light">
+            <tr>
+              <th scope="col" style="width: 140px;">Time Slot</th>
+              <th scope="col">Patient</th>
+              <th scope="col">Contact No.</th>
+              <th scope="col">Status</th>
+              <th scope="col" class="text-end" style="width: 140px;">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for appt in today_appointments %}
+              <tr>
+                <td>
+                  <span class="badge bg-light text-dark border px-2 py-1 fs-6">
+                    <i class="bi bi-clock me-1 text-primary"></i>{{ appt.time_slot|time:"h:i A" }}
+                  </span>
+                </td>
+                <td>
+                  <span class="fw-semibold">{{ appt.patient.user.get_full_name|default:appt.patient.user.username }}</span>
+                </td>
+                <td class="text-muted">
+                  {{ appt.patient.user.contact_no|default:"—" }}
+                </td>
+                <td>
+                  {% if appt.status == 'scheduled' %}
+                    <span class="badge bg-primary">Scheduled</span>
+                  {% elif appt.status == 'completed' %}
+                    <span class="badge bg-success">Completed</span>
+                  {% elif appt.status == 'cancelled' %}
+                    <span class="badge bg-secondary">Cancelled</span>
+                  {% endif %}
+                </td>
+                <td class="text-end">
+                  <a href="{% url 'appointments:doctor_list' %}" class="btn btn-outline-primary btn-sm">
+                    Manage
+                  </a>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="p-4 text-center text-muted">
+        <i class="bi bi-calendar2-check display-6 text-muted mb-2 d-inline-block"></i>
+        <h6 class="text-muted mb-1">No appointments scheduled for today</h6>
+        <p class="small text-muted mb-0">Enjoy your day or update your weekly availability below.</p>
+      </div>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Quick Links Section -->
+<h4 class="fw-bold mb-3">Quick Links</h4>
 <div class="row g-4">
+  <!-- Appointments Link -->
   <div class="col-md-4">
-    <div class="card border-primary shadow-sm h-100">
-      <div class="card-body text-center d-flex flex-column">
-        <i class="bi bi-calendar-week fs-1 text-primary"></i>
-        <h5 class="card-title mt-2">Weekly Availability</h5>
-        <p class="card-text text-muted">Set the weekly hours patients can book with you.</p>
-        <div class="mt-auto">
-          <a href="{% url 'doctors:availability' %}" class="btn btn-primary btn-sm">
+    <div class="card border-0 shadow-sm h-100 bg-white">
+      <div class="card-body text-center p-4 d-flex flex-column">
+        <div class="mb-3">
+          <span class="p-3 rounded-circle bg-primary-subtle text-primary d-inline-block">
+            <i class="bi bi-calendar2-week fs-2"></i>
+          </span>
+        </div>
+        <h5 class="card-title fw-bold">Appointments</h5>
+        <p class="card-text text-muted small">View all your consultations, mark sessions completed, or manage cancellations.</p>
+        <div class="mt-auto pt-2">
+          <a href="{% url 'appointments:doctor_list' %}" class="btn btn-primary btn-sm">
+            View Appointments
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Weekly Availability Link -->
+  <div class="col-md-4">
+    <div class="card border-0 shadow-sm h-100 bg-white">
+      <div class="card-body text-center p-4 d-flex flex-column">
+        <div class="mb-3">
+          <span class="p-3 rounded-circle bg-info-subtle text-info d-inline-block">
+            <i class="bi bi-calendar-week fs-2"></i>
+          </span>
+        </div>
+        <h5 class="card-title fw-bold">Weekly Availability</h5>
+        <p class="card-text text-muted small">Set and adjust your consultation hours per day of the week for automated slot generation.</p>
+        <div class="mt-auto pt-2">
+          <a href="{% url 'doctors:availability' %}" class="btn btn-info text-dark btn-sm">
             Manage Availability
           </a>
         </div>
@@ -36,14 +188,19 @@
     </div>
   </div>
 
+  <!-- Profile Link -->
   <div class="col-md-4">
-    <div class="card border-info shadow-sm h-100">
-      <div class="card-body text-center d-flex flex-column">
-        <i class="bi bi-person-vcard fs-1 text-info"></i>
-        <h5 class="card-title mt-2">My Profile</h5>
-        <p class="card-text text-muted">View and update your qualification, fee, and experience.</p>
-        <div class="mt-auto">
-          <a href="{% url 'doctors:profile' %}" class="btn btn-primary btn-sm">
+    <div class="card border-0 shadow-sm h-100 bg-white">
+      <div class="card-body text-center p-4 d-flex flex-column">
+        <div class="mb-3">
+          <span class="p-3 rounded-circle bg-secondary-subtle text-secondary d-inline-block">
+            <i class="bi bi-person-vcard fs-2"></i>
+          </span>
+        </div>
+        <h5 class="card-title fw-bold">My Profile</h5>
+        <p class="card-text text-muted small">Update your qualifications, consultation fee, and years of clinical experience.</p>
+        <div class="mt-auto pt-2">
+          <a href="{% url 'doctors:profile' %}" class="btn btn-secondary btn-sm">
             View / Edit Profile
           </a>
         </div>
@@ -51,32 +208,24 @@
     </div>
   </div>
 
+  <!-- Head Doctor: Add Doctor Link -->
   {% if user.doctor_profile.is_head_doctor %}
   <div class="col-md-4">
-    <div class="card border-success shadow-sm h-100">
-      <div class="card-body text-center d-flex flex-column">
-        <i class="bi bi-person-plus fs-1 text-success"></i>
-        <h5 class="card-title mt-2">Add Doctor</h5>
-        <p class="card-text text-muted">Create new doctor accounts for the hospital.</p>
-        <div class="mt-auto">
+    <div class="card border-0 shadow-sm h-100 bg-white">
+      <div class="card-body text-center p-4 d-flex flex-column">
+        <div class="mb-3">
+          <span class="p-3 rounded-circle bg-success-subtle text-success d-inline-block">
+            <i class="bi bi-person-plus fs-2"></i>
+          </span>
+        </div>
+        <h5 class="card-title fw-bold">Add Doctor</h5>
+        <p class="card-text text-muted small">Head doctor action: register new medical staff members and assign their specializations.</p>
+        <div class="mt-auto pt-2">
           <a href="{% url 'doctors:add_doctor' %}" class="btn btn-success btn-sm">Add Doctor</a>
         </div>
       </div>
     </div>
   </div>
   {% endif %}
-
-  <div class="col-md-4">
-    <div class="card border-secondary shadow-sm h-100">
-      <div class="card-body text-center d-flex flex-column">
-        <i class="bi bi-calendar2-week fs-1 text-primary"></i>
-        <h5 class="card-title mt-2">Appointments</h5>
-        <p class="card-text text-muted">View scheduled consultations and update their status.</p>
-        <div class="mt-auto">
-          <a href="{% url 'appointments:doctor_list' %}" class="btn btn-primary btn-sm">View Appointments</a>
-        </div>
-      </div>
-    </div>
-  </div>
 </div>
 {% endblock %}

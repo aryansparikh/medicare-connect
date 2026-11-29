@@ -15,11 +15,19 @@ Covers:
   - Logout adds a flash message and requires POST
 """
 
+from datetime import date, time, timedelta
+from decimal import Decimal
+
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from .models import User
+from appointments.models import Appointment
+from billing.models import Billing
+from doctors.models import Doctor, Specialization
 from patients.models import Patient
+from prediction.models import SymptomRecord
 
 
 # ── Helper to create users quickly ───────────────────────────────────────────
@@ -349,3 +357,273 @@ class UserAdminPatientProfileSyncTests(TestCase):
         existing_user.refresh_from_db()
         self.assertEqual(existing_user.role, User.PATIENT)
         self.assertTrue(Patient.objects.filter(user=existing_user).exists())
+
+
+# ── Mission 6A: Dashboard metrics & access control tests ─────────────────────
+
+class DashboardMetricsAndAccessTests(TestCase):
+    """
+    Tests for Mission 6A:
+      - Patient dashboard: next appointment, symptom checks count, unpaid invoices count, quick links
+      - Doctor dashboard: today's appointments, upcoming count, quick links
+      - Admin dashboard: total patients, total doctors, today's appointments, revenue, unpaid invoices, 10 recent appointments
+      - Access control: each user can only see data they are allowed to see
+    """
+
+    def setUp(self):
+        self.spec1 = Specialization.objects.filter(name='Cardiologist').first()
+        if not self.spec1:
+            self.spec1 = Specialization.objects.create(name='Cardiologist')
+
+        self.spec2 = Specialization.objects.filter(name='Dermatologist').first()
+        if not self.spec2:
+            self.spec2 = Specialization.objects.create(name='Dermatologist')
+
+        # Patients
+        self.pat_u1 = User.objects.create_user(
+            username='dash_pat1', password='Password123!', role=User.PATIENT,
+            first_name='Aarav', last_name='Patel',
+        )
+        self.pat1, _ = Patient.objects.get_or_create(user=self.pat_u1)
+
+        self.pat_u2 = User.objects.create_user(
+            username='dash_pat2', password='Password123!', role=User.PATIENT,
+            first_name='Diya', last_name='Mehta',
+        )
+        self.pat2, _ = Patient.objects.get_or_create(user=self.pat_u2)
+
+        # Doctors
+        self.doc_u1 = User.objects.create_user(
+            username='dash_doc1', password='Password123!', role=User.DOCTOR,
+            first_name='Sanjay', last_name='Deshmukh',
+        )
+        self.doc1 = Doctor.objects.create(
+            user=self.doc_u1, specialization=self.spec1, consultation_fee=500,
+        )
+
+        self.doc_u2 = User.objects.create_user(
+            username='dash_doc2', password='Password123!', role=User.DOCTOR,
+            first_name='Anjali', last_name='Nair',
+        )
+        self.doc2 = Doctor.objects.create(
+            user=self.doc_u2, specialization=self.spec2, consultation_fee=600,
+        )
+
+        # Admin
+        self.admin_user = User.objects.create_user(
+            username='dash_admin', password='Password123!', role=User.ADMIN,
+            first_name='Super', last_name='Admin',
+        )
+
+        now = timezone.localtime(timezone.now())
+        self.today = now.date()
+        self.tomorrow = self.today + timedelta(days=1)
+        self.yesterday = self.today - timedelta(days=1)
+
+    def test_patient_dashboard_shows_correct_numbers_and_quick_links(self):
+        """Patient dashboard shows earliest next appointment, checks count, unpaid invoices count, and links."""
+        # Patient 1 has 1 upcoming scheduled appointment tomorrow
+        p1_upcoming = Appointment.objects.create(
+            patient=self.pat1, doctor=self.doc1,
+            appt_date=self.tomorrow, time_slot=time(10, 0),
+            status=Appointment.SCHEDULED,
+        )
+        # Patient 1 has 1 completed past appointment with unpaid invoice
+        p1_past = Appointment.objects.create(
+            patient=self.pat1, doctor=self.doc1,
+            appt_date=self.yesterday, time_slot=time(10, 0),
+            status=Appointment.COMPLETED,
+        )
+        Billing.objects.create(
+            appointment=p1_past, amount=Decimal('500.00'), payment_status='unpaid',
+        )
+        # Patient 1 has 2 symptom checks
+        SymptomRecord.objects.create(
+            patient=self.pat1, symptoms=['fever'], predicted_disease='Malaria', recommended_specialty='General Physician',
+        )
+        SymptomRecord.objects.create(
+            patient=self.pat1, symptoms=['rash'], predicted_disease='Acne', recommended_specialty='Dermatologist',
+        )
+
+        # Patient 2 has data that must NOT leak into Patient 1's dashboard
+        p2_past = Appointment.objects.create(
+            patient=self.pat2, doctor=self.doc2,
+            appt_date=self.yesterday, time_slot=time(11, 0),
+            status=Appointment.COMPLETED,
+        )
+        Billing.objects.create(
+            appointment=p2_past, amount=Decimal('600.00'), payment_status='unpaid',
+        )
+        SymptomRecord.objects.create(
+            patient=self.pat2, symptoms=['cough'], predicted_disease='Cold', recommended_specialty='General Physician',
+        )
+
+        self.client.force_login(self.pat_u1)
+        resp = self.client.get(reverse('accounts:dashboard_patient'))
+        self.assertEqual(resp.status_code, 200)
+
+        # Context metrics
+        self.assertEqual(resp.context['next_appointment'].pk, p1_upcoming.pk)
+        self.assertEqual(resp.context['symptom_checks_count'], 2)
+        self.assertEqual(resp.context['unpaid_invoices_count'], 1)
+
+        # Content contains quick links
+        content = resp.content.decode()
+        self.assertIn(reverse('appointments:book'), content)
+        self.assertIn(reverse('prediction:checker'), content)
+        self.assertIn(reverse('billing:patient_list'), content)
+
+        # Content shows patient 1's doctor display name
+        self.assertIn(self.doc1.display_name, content)
+        # Does NOT leak patient 2's doctor or records
+        self.assertNotIn(self.doc2.display_name, content)
+
+    def test_patient_dashboard_empty_state_when_no_appointments(self):
+        """When a patient has no upcoming appointments, dashboard shows 'None scheduled'."""
+        self.client.force_login(self.pat_u1)
+        resp = self.client.get(reverse('accounts:dashboard_patient'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertIsNone(resp.context['next_appointment'])
+        self.assertContains(resp, 'None scheduled')
+
+    def test_doctor_dashboard_shows_correct_numbers_and_quick_links(self):
+        """Doctor dashboard displays today's appointments, upcoming count, and quick links."""
+        # Doctor 1: 2 appointments today, 1 tomorrow, 1 yesterday
+        appt_today1 = Appointment.objects.create(
+            patient=self.pat1, doctor=self.doc1,
+            appt_date=self.today, time_slot=time(10, 0),
+            status=Appointment.SCHEDULED,
+        )
+        appt_today2 = Appointment.objects.create(
+            patient=self.pat2, doctor=self.doc1,
+            appt_date=self.today, time_slot=time(11, 0),
+            status=Appointment.COMPLETED,
+        )
+        appt_tomorrow = Appointment.objects.create(
+            patient=self.pat1, doctor=self.doc1,
+            appt_date=self.tomorrow, time_slot=time(10, 0),
+            status=Appointment.SCHEDULED,
+        )
+        appt_yesterday = Appointment.objects.create(
+            patient=self.pat1, doctor=self.doc1,
+            appt_date=self.yesterday, time_slot=time(10, 0),
+            status=Appointment.COMPLETED,
+        )
+
+        # Doctor 2 appointments (must NOT appear on Doctor 1's dashboard)
+        pat3_user = User.objects.create_user(username='other_pat_dash', password='Password123!', role=User.PATIENT)
+        pat3 = Patient.objects.create(user=pat3_user)
+        Appointment.objects.create(
+            patient=pat3, doctor=self.doc2,
+            appt_date=self.today, time_slot=time(12, 0),
+            status=Appointment.SCHEDULED,
+        )
+
+        self.client.force_login(self.doc_u1)
+        resp = self.client.get(reverse('accounts:dashboard_doctor'))
+        self.assertEqual(resp.status_code, 200)
+
+        # Context metrics
+        self.assertEqual(resp.context['today_appointments'].count(), 2)
+        # Upcoming appointments include tomorrow and today's upcoming slot if in future
+        self.assertGreaterEqual(resp.context['upcoming_appointments_count'], 1)
+
+        # Quick links
+        content = resp.content.decode()
+        self.assertIn(reverse('appointments:doctor_list'), content)
+        self.assertIn(reverse('doctors:availability'), content)
+        self.assertIn(reverse('doctors:profile'), content)
+
+        # Patients of Doctor 1 appear
+        self.assertIn('Aarav Patel', content)
+        # Patient of Doctor 2 does NOT appear
+        self.assertNotIn('other_pat_dash', content)
+
+    def test_admin_dashboard_shows_correct_numbers_and_recent_appointments(self):
+        """Admin dashboard displays total patients, doctors, today's appointments, revenue, and unpaid count."""
+        # 1 appointment today
+        appt_today = Appointment.objects.create(
+            patient=self.pat1, doctor=self.doc1,
+            appt_date=self.today, time_slot=time(9, 0),
+            status=Appointment.COMPLETED,
+        )
+        b_paid1 = Billing.objects.create(
+            appointment=appt_today, amount=Decimal('500.00'), payment_status='paid',
+        )
+
+        # 1 appointment yesterday with paid billing
+        appt_past = Appointment.objects.create(
+            patient=self.pat2, doctor=self.doc2,
+            appt_date=self.yesterday, time_slot=time(14, 0),
+            status=Appointment.COMPLETED,
+        )
+        b_paid2 = Billing.objects.create(
+            appointment=appt_past, amount=Decimal('700.00'), payment_status='paid',
+        )
+
+        # 1 appointment with unpaid billing
+        appt_unpaid = Appointment.objects.create(
+            patient=self.pat1, doctor=self.doc2,
+            appt_date=self.yesterday, time_slot=time(15, 0),
+            status=Appointment.COMPLETED,
+        )
+        b_unpaid = Billing.objects.create(
+            appointment=appt_unpaid, amount=Decimal('600.00'), payment_status='unpaid',
+        )
+
+        self.client.force_login(self.admin_user)
+        resp = self.client.get(reverse('accounts:dashboard_admin'))
+        self.assertEqual(resp.status_code, 200)
+
+        # Expected counts
+        expected_patients = Patient.objects.count()
+        expected_doctors = Doctor.objects.count()
+        self.assertEqual(resp.context['total_patients'], expected_patients)
+        self.assertEqual(resp.context['total_doctors'], expected_doctors)
+        self.assertEqual(resp.context['appointments_today'], 1)
+        self.assertEqual(resp.context['revenue'], Decimal('1200.00'))  # 500 + 700
+        self.assertEqual(resp.context['unpaid_invoice_count'], 1)
+
+        # Recent appointments table
+        self.assertIn('recent_appointments', resp.context)
+        self.assertEqual(len(resp.context['recent_appointments']), 3)
+
+        content = resp.content.decode()
+        self.assertIn("10 Most Recent Appointments", content)
+        self.assertIn("Total Patients", content)
+        self.assertIn("Revenue", content)
+        self.assertIn("1200", content)
+
+    def test_admin_dashboard_limits_recent_appointments_to_10(self):
+        """Admin dashboard shows at most 10 appointments even if more exist."""
+        # Create 14 appointments
+        for i in range(14):
+            day = self.today - timedelta(days=i + 1)
+            Appointment.objects.create(
+                patient=self.pat1, doctor=self.doc1,
+                appt_date=day, time_slot=time(10, 0),
+                status=Appointment.COMPLETED,
+            )
+
+        self.client.force_login(self.admin_user)
+        resp = self.client.get(reverse('accounts:dashboard_admin'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(len(resp.context['recent_appointments']), 10)
+
+    def test_dashboard_access_control_isolation(self):
+        """Patients, doctors, and admins cannot access each other's role dashboard endpoints."""
+        # Patient cannot access doctor or admin dashboards
+        self.client.force_login(self.pat_u1)
+        self.assertEqual(self.client.get(reverse('accounts:dashboard_doctor')).status_code, 403)
+        self.assertEqual(self.client.get(reverse('accounts:dashboard_admin')).status_code, 403)
+
+        # Doctor cannot access patient or admin dashboards
+        self.client.force_login(self.doc_u1)
+        self.assertEqual(self.client.get(reverse('accounts:dashboard_patient')).status_code, 403)
+        self.assertEqual(self.client.get(reverse('accounts:dashboard_admin')).status_code, 403)
+
+        # Admin cannot access patient or doctor dashboards
+        self.client.force_login(self.admin_user)
+        self.assertEqual(self.client.get(reverse('accounts:dashboard_patient')).status_code, 403)
+        self.assertEqual(self.client.get(reverse('accounts:dashboard_doctor')).status_code, 403)
+

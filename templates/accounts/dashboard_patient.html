@@ -2,44 +2,170 @@
 {% block title %}Patient Dashboard – MediCare Connect{% endblock %}
 
 {% block content %}
-<div class="d-flex align-items-center mb-4">
-  <i class="bi bi-person-heart fs-2 text-primary me-3"></i>
+<!-- Welcome Header -->
+<div class="d-flex align-items-center justify-content-between mb-4">
+  <div class="d-flex align-items-center">
+    <i class="bi bi-person-heart fs-2 text-primary me-3"></i>
+    <div>
+      <h2 class="mb-0">Welcome, {{ user.get_full_name|default:user.username }}!</h2>
+      <span class="badge bg-primary">{{ user.get_role_display }}</span>
+    </div>
+  </div>
   <div>
-    <h2 class="mb-0">Welcome, {{ user.get_full_name|default:user.username }}!</h2>
-    <span class="badge bg-primary">{{ user.get_role_display }}</span>
+    <a href="{% url 'appointments:book' %}" class="btn btn-primary btn-sm">
+      <i class="bi bi-calendar-plus me-1"></i>Book Appointment
+    </a>
   </div>
 </div>
 
+<!-- Overview Metric Cards -->
+<div class="row g-3 mb-4">
+  <!-- Next Scheduled Appointment -->
+  <div class="col-md-4">
+    <div class="card shadow-sm border-0 border-start border-4 border-primary h-100 bg-white">
+      <div class="card-body">
+        <div class="d-flex align-items-center justify-content-between mb-2">
+          <span class="text-muted small text-uppercase fw-semibold">Next Appointment</span>
+          <i class="bi bi-calendar-check fs-4 text-primary"></i>
+        </div>
+        {% if next_appointment %}
+          <h5 class="fw-bold mb-1 text-dark">
+            {{ next_appointment.appt_date|date:"M d, Y" }}
+          </h5>
+          <p class="text-muted small mb-2">
+            at {{ next_appointment.time_slot|time:"h:i A" }} with {{ next_appointment.doctor.display_name }}
+          </p>
+          <span class="badge bg-success-subtle text-success border border-success">
+            Scheduled
+          </span>
+        {% else %}
+          <h5 class="text-muted fw-semibold mb-1">None scheduled</h5>
+          <p class="text-muted small mb-0">No upcoming appointments booked.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <!-- Symptom Checks Count -->
+  <div class="col-md-4">
+    <div class="card shadow-sm border-0 border-start border-4 border-success h-100 bg-white">
+      <div class="card-body">
+        <div class="d-flex align-items-center justify-content-between mb-2">
+          <span class="text-muted small text-uppercase fw-semibold">Symptom Checks</span>
+          <i class="bi bi-activity fs-4 text-success"></i>
+        </div>
+        <h3 class="fw-bold mb-1 text-success">{{ symptom_checks_count }}</h3>
+        <p class="text-muted small mb-2">AI disease predictions performed</p>
+        <a href="{% url 'prediction:history' %}" class="text-success small fw-semibold text-decoration-none">
+          View history <i class="bi bi-arrow-right"></i>
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Unpaid Invoices Count -->
+  <div class="col-md-4">
+    <div class="card shadow-sm border-0 border-start border-4 border-warning h-100 bg-white">
+      <div class="card-body">
+        <div class="d-flex align-items-center justify-content-between mb-2">
+          <span class="text-muted small text-uppercase fw-semibold">Unpaid Invoices</span>
+          <i class="bi bi-receipt fs-4 text-warning"></i>
+        </div>
+        <h3 class="fw-bold mb-1 {% if unpaid_invoices_count > 0 %}text-danger{% else %}text-secondary{% endif %}">
+          {{ unpaid_invoices_count }}
+        </h3>
+        <p class="text-muted small mb-2">Pending consultation invoices</p>
+        <a href="{% url 'billing:patient_list' %}" class="text-warning-emphasis small fw-semibold text-decoration-none">
+          Manage invoices <i class="bi bi-arrow-right"></i>
+        </a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Detailed Next Appointment Banner (if scheduled) -->
+{% if next_appointment %}
+<div class="card shadow-sm border-0 mb-4 bg-primary text-white">
+  <div class="card-body p-4">
+    <div class="row align-items-center">
+      <div class="col-md-8">
+        <span class="badge bg-white text-primary mb-2">Upcoming Consultation</span>
+        <h4 class="fw-bold mb-1">
+          {{ next_appointment.doctor.display_name }} ({{ next_appointment.doctor.specialization.name }})
+        </h4>
+        <p class="mb-0 opacity-90">
+          <i class="bi bi-calendar3 me-1"></i> {{ next_appointment.appt_date|date:"l, F j, Y" }}
+          &nbsp;|&nbsp;
+          <i class="bi bi-clock me-1"></i> {{ next_appointment.time_slot|time:"h:i A" }}
+          &nbsp;|&nbsp;
+          <i class="bi bi-cash me-1"></i> Consultation Fee: ₹{{ next_appointment.doctor.consultation_fee }}
+        </p>
+      </div>
+      <div class="col-md-4 text-md-end mt-3 mt-md-0">
+        <a href="{% url 'appointments:patient_list' %}" class="btn btn-light fw-semibold">
+          <i class="bi bi-calendar-check me-1"></i>My Appointments
+        </a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<!-- Quick Actions Section -->
+<h4 class="fw-bold mb-3">Quick Actions</h4>
 <div class="row g-4">
+  <!-- Book Appointment Card -->
   <div class="col-md-4">
-    <div class="card border-primary shadow-sm h-100">
-      <div class="card-body text-center">
-        <i class="bi bi-calendar-check fs-1 text-primary"></i>
-        <h5 class="card-title mt-2">My Appointments</h5>
-        <p class="card-text text-muted">View and manage your upcoming appointments.</p>
-        <a href="{% url 'appointments:patient_list' %}" class="btn btn-primary btn-sm">View Appointments</a>
-        <a href="{% url 'appointments:book' %}" class="btn btn-outline-primary btn-sm ms-1">Book New</a>
+    <div class="card border-0 shadow-sm h-100 bg-white">
+      <div class="card-body text-center p-4 d-flex flex-column">
+        <div class="mb-3">
+          <span class="p-3 rounded-circle bg-primary-subtle text-primary d-inline-block">
+            <i class="bi bi-calendar-plus fs-2"></i>
+          </span>
+        </div>
+        <h5 class="card-title fw-bold">Book an Appointment</h5>
+        <p class="card-text text-muted small">Choose a medical specialty, select a doctor, and pick an open 30-minute consultation slot.</p>
+        <div class="mt-auto pt-2">
+          <a href="{% url 'appointments:book' %}" class="btn btn-primary btn-sm">Book New</a>
+          <a href="{% url 'appointments:patient_list' %}" class="btn btn-outline-primary btn-sm ms-1">My Appointments</a>
+        </div>
       </div>
     </div>
   </div>
+
+  <!-- Symptom Checker Card -->
   <div class="col-md-4">
-    <div class="card border-success shadow-sm h-100">
-      <div class="card-body text-center">
-        <i class="bi bi-activity fs-1 text-success"></i>
-        <h5 class="card-title mt-2">Symptom Checker</h5>
-        <p class="card-text text-muted">AI-assisted disease prediction and specialist recommendation.</p>
-        <a href="{% url 'prediction:checker' %}" class="btn btn-success btn-sm">Check Symptoms</a>
-        <a href="{% url 'prediction:history' %}" class="btn btn-outline-success btn-sm ms-1">History</a>
+    <div class="card border-0 shadow-sm h-100 bg-white">
+      <div class="card-body text-center p-4 d-flex flex-column">
+        <div class="mb-3">
+          <span class="p-3 rounded-circle bg-success-subtle text-success d-inline-block">
+            <i class="bi bi-activity fs-2"></i>
+          </span>
+        </div>
+        <h5 class="card-title fw-bold">Symptom Checker</h5>
+        <p class="card-text text-muted small">AI-assisted disease prediction to identify potential health conditions and recommended specialists.</p>
+        <div class="mt-auto pt-2">
+          <a href="{% url 'prediction:checker' %}" class="btn btn-success btn-sm">Check Symptoms</a>
+          <a href="{% url 'prediction:history' %}" class="btn btn-outline-success btn-sm ms-1">History</a>
+        </div>
       </div>
     </div>
   </div>
+
+  <!-- Billing & Invoices Card -->
   <div class="col-md-4">
-    <div class="card border-warning shadow-sm h-100">
-      <div class="card-body text-center">
-        <i class="bi bi-receipt fs-1 text-warning"></i>
-        <h5 class="card-title mt-2">My Invoices</h5>
-        <p class="card-text text-muted">View billing history and payment status.</p>
-        <a href="{% url 'billing:patient_list' %}" class="btn btn-primary btn-sm">View Invoices</a>
+    <div class="card border-0 shadow-sm h-100 bg-white">
+      <div class="card-body text-center p-4 d-flex flex-column">
+        <div class="mb-3">
+          <span class="p-3 rounded-circle bg-warning-subtle text-warning-emphasis d-inline-block">
+            <i class="bi bi-receipt fs-2"></i>
+          </span>
+        </div>
+        <h5 class="card-title fw-bold">Billing & Invoices</h5>
+        <p class="card-text text-muted small">Review past consultation invoices, track payment status, and view your outstanding balance.</p>
+        <div class="mt-auto pt-2">
+          <a href="{% url 'billing:patient_list' %}" class="btn btn-warning text-dark btn-sm">View Invoices</a>
+        </div>
       </div>
     </div>
   </div>

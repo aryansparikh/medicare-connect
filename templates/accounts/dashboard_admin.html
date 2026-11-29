@@ -2,48 +2,236 @@
 {% block title %}Admin Dashboard – MediCare Connect{% endblock %}
 
 {% block content %}
-<div class="d-flex align-items-center mb-4">
-  <i class="bi bi-speedometer2 fs-2 text-primary me-3"></i>
-  <div>
-    <h2 class="mb-0">Welcome, {{ user.get_full_name|default:user.username }}!</h2>
-    <span class="badge bg-danger">{{ user.get_role_display }}</span>
+<!-- Welcome Header -->
+<div class="d-flex align-items-center justify-content-between mb-4">
+  <div class="d-flex align-items-center">
+    <i class="bi bi-speedometer2 fs-2 text-primary me-3"></i>
+    <div>
+      <h2 class="mb-0">Welcome, {{ user.get_full_name|default:user.username }}!</h2>
+      <span class="badge bg-danger">{{ user.get_role_display }}</span>
+    </div>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="{% url 'doctors:add_doctor' %}" class="btn btn-primary btn-sm">
+      <i class="bi bi-person-plus me-1"></i>Add Doctor
+    </a>
+    <a href="{% url 'billing:admin_list' %}" class="btn btn-outline-primary btn-sm">
+      <i class="bi bi-receipt-cutoff me-1"></i>Manage Invoices
+    </a>
   </div>
 </div>
 
+<!-- Key Performance Indicators (5 metrics) -->
+<div class="row g-3 mb-4">
+  <!-- Total Patients -->
+  <div class="col-sm-6 col-lg">
+    <div class="card shadow-sm border-0 border-start border-4 border-primary h-100 bg-white">
+      <div class="card-body">
+        <div class="d-flex align-items-center justify-content-between mb-2">
+          <span class="text-muted small text-uppercase fw-semibold">Total Patients</span>
+          <i class="bi bi-people fs-4 text-primary"></i>
+        </div>
+        <h3 class="fw-bold mb-1 text-primary">{{ total_patients }}</h3>
+        <p class="text-muted small mb-0">Registered accounts</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Total Doctors -->
+  <div class="col-sm-6 col-lg">
+    <div class="card shadow-sm border-0 border-start border-4 border-info h-100 bg-white">
+      <div class="card-body">
+        <div class="d-flex align-items-center justify-content-between mb-2">
+          <span class="text-muted small text-uppercase fw-semibold">Total Doctors</span>
+          <i class="bi bi-hospital fs-4 text-info"></i>
+        </div>
+        <h3 class="fw-bold mb-1 text-info">{{ total_doctors }}</h3>
+        <p class="text-muted small mb-0">Across all specialties</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Appointments Today -->
+  <div class="col-sm-6 col-lg">
+    <div class="card shadow-sm border-0 border-start border-4 border-secondary h-100 bg-white">
+      <div class="card-body">
+        <div class="d-flex align-items-center justify-content-between mb-2">
+          <span class="text-muted small text-uppercase fw-semibold">Appointments Today</span>
+          <i class="bi bi-calendar-check fs-4 text-secondary"></i>
+        </div>
+        <h3 class="fw-bold mb-1 text-secondary">{{ appointments_today }}</h3>
+        <p class="text-muted small mb-0">Scheduled for today</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Revenue (Paid Invoices) -->
+  <div class="col-sm-6 col-lg">
+    <div class="card shadow-sm border-0 border-start border-4 border-success h-100 bg-white">
+      <div class="card-body">
+        <div class="d-flex align-items-center justify-content-between mb-2">
+          <span class="text-muted small text-uppercase fw-semibold">Revenue</span>
+          <i class="bi bi-currency-rupee fs-4 text-success"></i>
+        </div>
+        <h3 class="fw-bold mb-1 text-success">₹{{ revenue }}</h3>
+        <p class="text-muted small mb-0">Collected from paid invoices</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Unpaid Invoices -->
+  <div class="col-sm-6 col-lg">
+    <div class="card shadow-sm border-0 border-start border-4 border-warning h-100 bg-white">
+      <div class="card-body">
+        <div class="d-flex align-items-center justify-content-between mb-2">
+          <span class="text-muted small text-uppercase fw-semibold">Unpaid Invoices</span>
+          <i class="bi bi-receipt fs-4 text-warning"></i>
+        </div>
+        <h3 class="fw-bold mb-1 {% if unpaid_invoice_count > 0 %}text-danger{% else %}text-muted{% endif %}">
+          {{ unpaid_invoice_count }}
+        </h3>
+        <p class="text-muted small mb-0">Pending invoice payments</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Recent Appointments Table (10 Most Recent) -->
+<div class="card shadow-sm border-0 mb-4 bg-white">
+  <div class="card-header bg-light py-3 d-flex justify-content-between align-items-center">
+    <h5 class="mb-0 fw-bold">
+      <i class="bi bi-clock-history me-2 text-primary"></i>10 Most Recent Appointments
+    </h5>
+    <span class="badge bg-secondary">{{ recent_appointments|length }} displayed</span>
+  </div>
+  <div class="card-body p-0">
+    {% if recent_appointments %}
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+          <thead class="table-light">
+            <tr>
+              <th scope="col" style="width: 70px;">#</th>
+              <th scope="col">Patient</th>
+              <th scope="col">Doctor & Specialization</th>
+              <th scope="col">Date & Time</th>
+              <th scope="col">Status</th>
+              <th scope="col">Invoice Status</th>
+              <th scope="col" class="text-end">Booked At</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for appt in recent_appointments %}
+              <tr>
+                <td class="text-muted small fw-semibold">#{{ appt.id }}</td>
+                <td>
+                  <span class="fw-semibold">{{ appt.patient.user.get_full_name|default:appt.patient.user.username }}</span>
+                </td>
+                <td>
+                  <span class="fw-semibold">{{ appt.doctor.display_name }}</span>
+                  <span class="badge bg-light text-dark border ms-1">{{ appt.doctor.specialization.name }}</span>
+                </td>
+                <td>
+                  <span class="small">{{ appt.appt_date|date:"M d, Y" }}</span>
+                  <span class="badge bg-light text-muted border ms-1">{{ appt.time_slot|time:"h:i A" }}</span>
+                </td>
+                <td>
+                  {% if appt.status == 'scheduled' %}
+                    <span class="badge bg-primary">Scheduled</span>
+                  {% elif appt.status == 'completed' %}
+                    <span class="badge bg-success">Completed</span>
+                  {% elif appt.status == 'cancelled' %}
+                    <span class="badge bg-secondary">Cancelled</span>
+                  {% endif %}
+                </td>
+                <td>
+                  {% if appt.billing %}
+                    {% if appt.billing.payment_status == 'paid' %}
+                      <span class="badge bg-success-subtle text-success border border-success">
+                        ₹{{ appt.billing.amount }} (Paid)
+                      </span>
+                    {% else %}
+                      <span class="badge bg-warning-subtle text-warning-emphasis border border-warning">
+                        ₹{{ appt.billing.amount }} (Unpaid)
+                      </span>
+                    {% endif %}
+                  {% else %}
+                    <span class="text-muted small">—</span>
+                  {% endif %}
+                </td>
+                <td class="text-end text-muted small">
+                  {{ appt.created_at|date:"M d, H:i" }}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="p-4 text-center text-muted">
+        <i class="bi bi-calendar-x display-6 text-muted mb-2 d-inline-block"></i>
+        <h6 class="text-muted mb-1">No appointments found in the system</h6>
+        <p class="small text-muted mb-0">When patients book consultations, they will be listed here.</p>
+      </div>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Admin Management Links -->
+<h4 class="fw-bold mb-3">Management Shortcuts</h4>
 <div class="row g-4">
-  <div class="col-md-3">
-    <div class="card border-primary shadow-sm h-100">
-      <div class="card-body text-center">
-        <i class="bi bi-person-badge fs-1 text-primary"></i>
-        <h5 class="card-title mt-2">Manage Doctors</h5>
-        <a href="{% url 'doctors:add_doctor' %}" class="btn btn-primary btn-sm">Add Doctor</a>
+  <!-- Manage Doctors -->
+  <div class="col-md-4">
+    <div class="card border-0 shadow-sm h-100 bg-white">
+      <div class="card-body text-center p-4 d-flex flex-column">
+        <div class="mb-3">
+          <span class="p-3 rounded-circle bg-primary-subtle text-primary d-inline-block">
+            <i class="bi bi-person-badge fs-2"></i>
+          </span>
+        </div>
+        <h5 class="card-title fw-bold">Manage Doctors</h5>
+        <p class="card-text text-muted small">Register new doctors, assign specializations, and review clinical staff.</p>
+        <div class="mt-auto pt-2">
+          <a href="{% url 'doctors:add_doctor' %}" class="btn btn-primary btn-sm">Add Doctor</a>
+          <a href="{% url 'doctors:list' %}" class="btn btn-outline-primary btn-sm ms-1">View Doctors</a>
+        </div>
       </div>
     </div>
   </div>
-  <div class="col-md-3">
-    <div class="card border-success shadow-sm h-100">
-      <div class="card-body text-center">
-        <i class="bi bi-people fs-1 text-success"></i>
-        <h5 class="card-title mt-2">All Patients</h5>
-        <a href="#" class="btn btn-success btn-sm disabled">Coming soon</a>
+
+  <!-- Invoices & Billing -->
+  <div class="col-md-4">
+    <div class="card border-0 shadow-sm h-100 bg-white">
+      <div class="card-body text-center p-4 d-flex flex-column">
+        <div class="mb-3">
+          <span class="p-3 rounded-circle bg-warning-subtle text-warning-emphasis d-inline-block">
+            <i class="bi bi-receipt-cutoff fs-2"></i>
+          </span>
+        </div>
+        <h5 class="card-title fw-bold">Billing & Invoices</h5>
+        <p class="card-text text-muted small">Review all consultation invoices, filter by status, and mark invoices as paid.</p>
+        <div class="mt-auto pt-2">
+          <a href="{% url 'billing:admin_list' %}" class="btn btn-warning text-dark btn-sm">Manage Invoices</a>
+        </div>
       </div>
     </div>
   </div>
-  <div class="col-md-3">
-    <div class="card border-warning shadow-sm h-100">
-      <div class="card-body text-center">
-        <i class="bi bi-receipt-cutoff fs-1 text-warning"></i>
-        <h5 class="card-title mt-2">Billing</h5>
-        <a href="{% url 'billing:admin_list' %}" class="btn btn-primary btn-sm">Manage Invoices</a>
-      </div>
-    </div>
-  </div>
-  <div class="col-md-3">
-    <div class="card border-secondary shadow-sm h-100">
-      <div class="card-body text-center">
-        <i class="bi bi-shield-lock fs-1 text-secondary"></i>
-        <h5 class="card-title mt-2">Django Admin</h5>
-        <a href="/admin/" class="btn btn-secondary btn-sm">Open</a>
+
+  <!-- Django Admin Panel -->
+  <div class="col-md-4">
+    <div class="card border-0 shadow-sm h-100 bg-white">
+      <div class="card-body text-center p-4 d-flex flex-column">
+        <div class="mb-3">
+          <span class="p-3 rounded-circle bg-secondary-subtle text-secondary d-inline-block">
+            <i class="bi bi-shield-lock fs-2"></i>
+          </span>
+        </div>
+        <h5 class="card-title fw-bold">Django Admin</h5>
+        <p class="card-text text-muted small">Full administrative control over database models, user permissions, and audit logs.</p>
+        <div class="mt-auto pt-2">
+          <a href="/admin/" class="btn btn-secondary btn-sm" target="_blank">
+            Open Admin <i class="bi bi-box-arrow-up-right ms-1"></i>
+          </a>
+        </div>
       </div>
     </div>
   </div>
