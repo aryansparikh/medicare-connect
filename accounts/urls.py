@@ -27,4 +27,7 @@ urlpatterns = [
     path('dashboard/patient/', views.patient_dashboard, name='dashboard_patient'),
     path('dashboard/doctor/',  views.doctor_dashboard,  name='dashboard_doctor'),
     path('dashboard/admin/',   views.admin_dashboard,   name='dashboard_admin'),
+
+    # ── Educational Health Tips (Mission 7A) ──────────────────────────
+    path('health-tips/',       views.health_tips_view,  name='health_tips'),
 ]

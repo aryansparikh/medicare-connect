@@ -18,12 +18,14 @@ Covers:
 from datetime import date, time, timedelta
 from decimal import Decimal
 
+from django.conf import settings
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from .health_tips import HEALTH_DISCLAIMER, HEALTH_TIPS, WARNING_SIGNS, get_tip_of_the_day
 from .models import User
 from appointments.models import Appointment
 from billing.models import Billing
@@ -423,7 +425,7 @@ class DashboardMetricsAndAccessTests(TestCase):
         self.yesterday = self.today - timedelta(days=1)
 
     def test_patient_dashboard_shows_correct_numbers_and_quick_links(self):
-        """Patient dashboard shows earliest next appointment, checks count, unpaid invoices count, and links."""
+        """Patient dashboard shows earliest next appointment, checks count, unpaid invoices count, and patient's data."""
         # Patient 1 has 1 upcoming scheduled appointment tomorrow
         p1_upcoming = Appointment.objects.create(
             patient=self.pat1, doctor=self.doc1,
@@ -469,16 +471,15 @@ class DashboardMetricsAndAccessTests(TestCase):
         self.assertEqual(resp.context['symptom_checks_count'], 2)
         self.assertEqual(resp.context['unpaid_invoices_count'], 1)
 
-        # Content contains quick links
-        content = resp.content.decode()
-        self.assertIn(reverse('appointments:book'), content)
-        self.assertIn(reverse('prediction:checker'), content)
-        self.assertIn(reverse('billing:patient_list'), content)
+        # Quick links section has been removed from patient dashboard
+        self.assertNotContains(resp, 'Quick Links')
+        self.assertNotContains(resp, 'Quick Actions')
 
         # Content shows patient 1's doctor display name
+        content = resp.content.decode()
         self.assertIn(self.doc1.display_name, content)
-        # Does NOT leak patient 2's doctor or records
-        self.assertNotIn(self.doc2.display_name, content)
+        # Does NOT leak patient 2's name or patient 2's private records
+        self.assertNotIn('Diya Mehta', content)
 
     def test_patient_dashboard_empty_state_when_no_appointments(self):
         """When a patient has no upcoming appointments, dashboard shows 'None scheduled'."""
@@ -489,7 +490,7 @@ class DashboardMetricsAndAccessTests(TestCase):
         self.assertContains(resp, 'None scheduled')
 
     def test_doctor_dashboard_shows_correct_numbers_and_quick_links(self):
-        """Doctor dashboard displays today's appointments, upcoming count, and quick links."""
+        """Doctor dashboard displays today's appointments, upcoming count, and no Quick Links section."""
         # Doctor 1: 2 appointments today, 1 tomorrow, 1 yesterday
         appt_today1 = Appointment.objects.create(
             patient=self.pat1, doctor=self.doc1,
@@ -530,7 +531,11 @@ class DashboardMetricsAndAccessTests(TestCase):
         # Upcoming appointments include tomorrow and today's upcoming slot if in future
         self.assertGreaterEqual(resp.context['upcoming_appointments_count'], 1)
 
-        # Quick links
+        # Quick links section has been removed from doctor dashboard
+        self.assertNotContains(resp, 'Quick Links')
+        self.assertNotContains(resp, 'Quick Actions')
+
+        # Doctor navbar still retains appointments, availability, and profile links
         content = resp.content.decode()
         self.assertIn(reverse('appointments:doctor_list'), content)
         self.assertIn(reverse('doctors:availability'), content)
@@ -667,5 +672,227 @@ class SeedDemoCommandTests(TestCase):
         with self.assertRaises(CommandError) as ctx:
             call_command('seed_demo')
         self.assertIn("DEBUG is False", str(ctx.exception))
+
+
+# ── Mission 7A: Patient Dashboard & Health Tips Tests ─────────────────────────
+
+class Mission7APatientDashboardAndHealthTipsTests(TestCase):
+    """
+    Tests for Mission 7A:
+      1. Quick links are gone from patient and doctor dashboards, retained on admin dashboard.
+      2. Health tip of the day rotates with the day of the year.
+      3. "Our doctors" list shows only active doctors (user.is_active=True).
+      4. "Upcoming appointments" section lists the patient's next 3 scheduled appointments.
+      5. Warning signs section contains Heart attack, Stroke (FAST), and "In an emergency call 112."
+      6. Mandatory health disclaimer "General health information only, not medical advice." is shown on health pages.
+      7. Dedicated health tips page renders all 8 health tips as cards.
+      8. Patient dashboard displays clinic info and departments from settings and database.
+      9. Dashboards still only show logged-in user's own data.
+    """
+
+    def setUp(self):
+        self.spec_cardio, _ = Specialization.objects.get_or_create(name='Cardiologist')
+        self.spec_derma, _ = Specialization.objects.get_or_create(name='Dermatologist')
+        self.spec_gp, _ = Specialization.objects.get_or_create(name='General Physician')
+
+        # Patients
+        self.pat_u1 = User.objects.create_user(
+            username='m7_pat1', password='Password123!', role=User.PATIENT,
+            first_name='Aarav', last_name='Patel',
+        )
+        self.pat1 = Patient.objects.create(user=self.pat_u1)
+
+        self.pat_u2 = User.objects.create_user(
+            username='m7_pat2', password='Password123!', role=User.PATIENT,
+            first_name='Diya', last_name='Mehta',
+        )
+        self.pat2 = Patient.objects.create(user=self.pat_u2)
+
+        # Active Doctor
+        self.doc_u_active = User.objects.create_user(
+            username='m7_doc_active', password='Password123!', role=User.DOCTOR,
+            first_name='Kavita', last_name='Shah', is_active=True,
+        )
+        self.doc_active = Doctor.objects.create(
+            user=self.doc_u_active,
+            specialization=self.spec_cardio,
+            qualification='MBBS, MD Cardiology',
+            experience_years=12,
+            consultation_fee=Decimal('800.00'),
+        )
+
+        # Inactive Doctor
+        self.doc_u_inactive = User.objects.create_user(
+            username='m7_doc_inactive', password='Password123!', role=User.DOCTOR,
+            first_name='Vikram', last_name='Seth', is_active=False,
+        )
+        self.doc_inactive = Doctor.objects.create(
+            user=self.doc_u_inactive,
+            specialization=self.spec_derma,
+            qualification='MBBS, MD Dermatology',
+            experience_years=5,
+            consultation_fee=Decimal('500.00'),
+        )
+
+        # Admin
+        self.admin_user = User.objects.create_user(
+            username='m7_admin', password='Password123!', role=User.ADMIN,
+        )
+
+        self.today = timezone.localtime(timezone.now()).date()
+
+    def test_quick_links_removed_from_patient_and_doctor_retained_on_admin(self):
+        """Quick Links section is removed from patient and doctor dashboards, but kept on admin dashboard."""
+        # Patient dashboard: no Quick Links section
+        self.client.force_login(self.pat_u1)
+        resp_pat = self.client.get(reverse('accounts:dashboard_patient'))
+        self.assertEqual(resp_pat.status_code, 200)
+        self.assertNotContains(resp_pat, 'Quick Links')
+        self.assertNotContains(resp_pat, 'Quick Actions')
+
+        # Doctor dashboard: no Quick Links section
+        self.client.force_login(self.doc_u_active)
+        resp_doc = self.client.get(reverse('accounts:dashboard_doctor'))
+        self.assertEqual(resp_doc.status_code, 200)
+        self.assertNotContains(resp_doc, 'Quick Links')
+        self.assertNotContains(resp_doc, 'Quick Actions')
+
+        # Admin dashboard: still has Quick Links / Management Shortcuts
+        self.client.force_login(self.admin_user)
+        resp_admin = self.client.get(reverse('accounts:dashboard_admin'))
+        self.assertEqual(resp_admin.status_code, 200)
+        self.assertContains(resp_admin, 'Quick Links')
+
+    def test_tip_of_the_day_changes_with_date(self):
+        """Tip of the day is chosen by day of the year and changes daily."""
+        day1 = date(2026, 3, 10)
+        day2 = date(2026, 3, 11)
+        day_wrap = date(2026, 3, 18)  # exactly 8 days later
+
+        tip1 = get_tip_of_the_day(day1)
+        tip2 = get_tip_of_the_day(day2)
+        tip_wrap = get_tip_of_the_day(day_wrap)
+
+        self.assertNotEqual(tip1['id'], tip2['id'])
+        self.assertEqual(tip1['id'], tip_wrap['id'])
+        self.assertEqual(len(HEALTH_TIPS), 8)
+        self.assertIn('title', tip1)
+        self.assertIn('text', tip1)
+
+    def test_doctors_list_shows_only_active_doctors(self):
+        """Our doctors section and department doctor counts only include active doctors."""
+        self.client.force_login(self.pat_u1)
+        resp = self.client.get(reverse('accounts:dashboard_patient'))
+        self.assertEqual(resp.status_code, 200)
+
+        # Context active_doctors must only contain doc_active
+        active_doctors = resp.context['active_doctors']
+        self.assertIn(self.doc_active, active_doctors)
+        self.assertNotIn(self.doc_inactive, active_doctors)
+
+        # HTML content
+        content = resp.content.decode()
+        self.assertIn(self.doc_active.display_name, content)
+        self.assertNotIn(self.doc_inactive.display_name, content)
+
+        # Department counts: Cardio has 1 active doctor, Derma has 0 active doctors
+        dept_counts = {d.name: d.doctor_count for d in resp.context['departments']}
+        self.assertEqual(dept_counts['Cardiologist'], 1)
+        self.assertEqual(dept_counts['Dermatologist'], 0)
+
+    def test_patient_dashboard_upcoming_appointments_limited_to_next_three(self):
+        """Upcoming appointments on patient dashboard shows only the next 3 scheduled appointments."""
+        # Create 5 scheduled appointments in future for pat1
+        for i in range(1, 6):
+            Appointment.objects.create(
+                patient=self.pat1,
+                doctor=self.doc_active,
+                appt_date=self.today + timedelta(days=i),
+                time_slot=time(9, 0),
+                status=Appointment.SCHEDULED,
+            )
+
+        self.client.force_login(self.pat_u1)
+        resp = self.client.get(reverse('accounts:dashboard_patient'))
+        self.assertEqual(resp.status_code, 200)
+
+        upcoming = resp.context['upcoming_appointments']
+        self.assertEqual(len(upcoming), 3)
+        # Check order: earliest date first
+        self.assertEqual(upcoming[0].appt_date, self.today + timedelta(days=1))
+        self.assertEqual(upcoming[1].appt_date, self.today + timedelta(days=2))
+        self.assertEqual(upcoming[2].appt_date, self.today + timedelta(days=3))
+
+    def test_warning_signs_and_emergency_call_strip(self):
+        """Patient dashboard includes Heart attack, Stroke (FAST), and 'In an emergency call 112.'"""
+        self.client.force_login(self.pat_u1)
+        resp = self.client.get(reverse('accounts:dashboard_patient'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'Know the warning signs')
+        self.assertContains(resp, 'In an emergency call 112.')
+        self.assertContains(resp, 'Heart attack')
+        self.assertContains(resp, 'chest pain or pressure, pain spreading to the arm, jaw or back, breathlessness, cold sweat, nausea. Call 112 immediately.')
+        self.assertContains(resp, 'Stroke (FAST)')
+        self.assertContains(resp, 'Face drooping, Arm weakness, Speech difficulty, Time to call 112 immediately.')
+
+    def test_mandatory_health_disclaimer_on_health_pages(self):
+        """Every health page must show: 'General health information only, not medical advice.'"""
+        # Patient dashboard
+        self.client.force_login(self.pat_u1)
+        resp_dash = self.client.get(reverse('accounts:dashboard_patient'))
+        self.assertEqual(resp_dash.status_code, 200)
+        self.assertContains(resp_dash, HEALTH_DISCLAIMER)
+
+        # Health tips page
+        resp_tips = self.client.get(reverse('accounts:health_tips'))
+        self.assertEqual(resp_tips.status_code, 200)
+        self.assertContains(resp_tips, HEALTH_DISCLAIMER)
+
+    def test_health_tips_page_displays_all_eight_tips(self):
+        """Dedicated health tips page renders all 8 health tips as cards and links back to dashboard."""
+        self.client.force_login(self.pat_u1)
+        resp = self.client.get(reverse('accounts:health_tips'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(len(resp.context['health_tips']), 8)
+        for tip in HEALTH_TIPS:
+            self.assertContains(resp, tip['title'])
+            self.assertContains(resp, tip['text'])
+        # Also includes warning signs and emergency strip
+        self.assertContains(resp, 'In an emergency call 112.')
+        self.assertContains(resp, 'Heart attack')
+        self.assertContains(resp, 'Stroke (FAST)')
+
+    def test_about_clinic_info_and_doctor_booking_button(self):
+        """Patient dashboard shows clinic details from CLINIC_INFO and active doctor booking button."""
+        self.client.force_login(self.pat_u1)
+        resp = self.client.get(reverse('accounts:dashboard_patient'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, settings.CLINIC_INFO['name'])
+        self.assertContains(resp, settings.CLINIC_INFO['address'])
+        self.assertContains(resp, settings.CLINIC_INFO['phone'])
+        self.assertContains(resp, settings.CLINIC_INFO['email'])
+        self.assertContains(resp, settings.CLINIC_INFO['opening_hours'])
+        self.assertContains(resp, settings.CLINIC_INFO['emergency_number'])
+
+        # Doctor booking link
+        booking_url = f"{reverse('appointments:book')}?specialization={self.doc_active.specialization.id}"
+        self.assertContains(resp, booking_url)
+
+    def test_patient_dashboard_isolation_no_leak_of_other_patient_appointments(self):
+        """Patient 1 only sees their own appointments and cannot see Patient 2's appointments."""
+        Appointment.objects.create(
+            patient=self.pat2,
+            doctor=self.doc_active,
+            appt_date=self.today + timedelta(days=1),
+            time_slot=time(11, 0),
+            status=Appointment.SCHEDULED,
+        )
+
+        self.client.force_login(self.pat_u1)
+        resp = self.client.get(reverse('accounts:dashboard_patient'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(len(resp.context['upcoming_appointments']), 0)
+        self.assertNotContains(resp, 'Diya Mehta')
+
 
 

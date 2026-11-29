@@ -9,21 +9,28 @@ the transition period.
 """
 
 from decimal import Decimal
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login, logout, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import PasswordChangeForm
-from django.db.models import Q, Sum
+from django.db.models import Count, Q, Sum
 from django.shortcuts import render, redirect, get_object_or_404
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from .decorators import role_required          # canonical location
 from .forms import PatientRegistrationForm
+from .health_tips import (
+    HEALTH_TIPS,
+    HEALTH_DISCLAIMER,
+    WARNING_SIGNS,
+    get_tip_of_the_day,
+)
 from .models import User
 from appointments.models import Appointment
 from billing.models import Billing
-from doctors.models import Doctor
+from doctors.models import Doctor, Specialization
 from patients.models import Patient
 from prediction.models import SymptomRecord
 
@@ -92,11 +99,14 @@ def dashboard_view(request):
 @role_required('patient')
 def patient_dashboard(request):
     """
-    Patient dashboard (Mission 6A):
-      - next scheduled appointment
-      - number of symptom checks
-      - number of unpaid invoices
-      - quick links to book an appointment, the symptom checker, and billing
+    Patient dashboard (Missions 6A & 7A):
+      - 3 summary cards (Next Appointment, Symptom Checks, Unpaid Invoices)
+      - Order of added sections:
+        a) Upcoming appointments: next 3 scheduled appointments
+        b) Health tip of the day: changes with calendar day, with link to see all
+        c) Know the warning signs: Heart attack & Stroke (FAST) + emergency red strip
+        d) About our clinic: clinic details from settings.CLINIC_INFO & department counts
+        e) Our doctors: active doctors with specialization, details, and Book button
     """
     patient = getattr(request.user, 'patient_profile', None)
     if not patient:
@@ -107,22 +117,45 @@ def patient_dashboard(request):
         appt_date=now.date(), time_slot__gte=now.time()
     )
 
-    next_appointment = (
+    # Patient's next 3 upcoming scheduled appointments
+    upcoming_appointments = (
         Appointment.objects.filter(
             patient=patient,
             status=Appointment.SCHEDULED,
         )
         .filter(upcoming_filter)
         .select_related('doctor__user', 'doctor__specialization')
-        .order_by('appt_date', 'time_slot')
-        .first()
+        .order_by('appt_date', 'time_slot')[:3]
     )
+    next_appointment = upcoming_appointments[0] if upcoming_appointments else None
 
     symptom_checks_count = SymptomRecord.objects.filter(patient=patient).count()
     unpaid_invoices_count = Billing.objects.filter(
         appointment__patient=patient,
         payment_status='unpaid',
     ).count()
+
+    # Health tip of the day
+    tip_of_the_day = get_tip_of_the_day(now.date())
+
+    # Clinic information and departments
+    clinic_info = getattr(settings, 'CLINIC_INFO', {})
+    departments = (
+        Specialization.objects.annotate(
+            doctor_count=Count(
+                'doctors',
+                filter=Q(doctors__user__is_active=True),
+            )
+        )
+        .order_by('name')
+    )
+
+    # Active doctors for "Our doctors" card list
+    active_doctors = (
+        Doctor.objects.filter(user__is_active=True)
+        .select_related('user', 'specialization')
+        .order_by('specialization__name', 'user__first_name', 'user__last_name')
+    )
 
     context = {
         'patient': patient,
@@ -131,6 +164,14 @@ def patient_dashboard(request):
         'symptom_checks': symptom_checks_count,
         'unpaid_invoices_count': unpaid_invoices_count,
         'unpaid_invoices': unpaid_invoices_count,
+        # Mission 7A additions:
+        'upcoming_appointments': upcoming_appointments,
+        'tip_of_the_day': tip_of_the_day,
+        'warning_signs': WARNING_SIGNS,
+        'clinic_info': clinic_info,
+        'departments': departments,
+        'active_doctors': active_doctors,
+        'health_disclaimer': HEALTH_DISCLAIMER,
     }
     return render(request, 'accounts/dashboard_patient.html', context)
 
@@ -138,10 +179,10 @@ def patient_dashboard(request):
 @role_required('doctor')
 def doctor_dashboard(request):
     """
-    Doctor dashboard (Mission 6A):
+    Doctor dashboard:
       - today's appointments
       - count of upcoming appointments
-      - quick links to appointments, availability, and profile
+    (Quick links removed in Mission 7A)
     """
     doctor = getattr(request.user, 'doctor_profile', None)
     now = timezone.localtime(timezone.now())
@@ -184,13 +225,14 @@ def doctor_dashboard(request):
 @role_required('admin')
 def admin_dashboard(request):
     """
-    Admin dashboard (Mission 6A):
+    Admin dashboard:
       - total patients
       - total doctors
       - appointments today
       - revenue (sum of paid invoices)
       - unpaid invoice count
       - table of the 10 most recent appointments
+      - quick management links (retained)
     """
     now = timezone.localtime(timezone.now())
     today = now.date()
@@ -224,6 +266,22 @@ def admin_dashboard(request):
         'recent_appointments': recent_appointments,
     }
     return render(request, 'accounts/dashboard_admin.html', context)
+
+
+# ─── Educational Health Tips (Mission 7A) ────────────────────────────────────
+
+@login_required
+def health_tips_view(request):
+    """
+    Educational health page showing all health tips and warning signs.
+    Displays the mandatory disclaimer note.
+    """
+    context = {
+        'health_tips': HEALTH_TIPS,
+        'warning_signs': WARNING_SIGNS,
+        'disclaimer': HEALTH_DISCLAIMER,
+    }
+    return render(request, 'accounts/health_tips.html', context)
 
 
 # ─── Logout ───────────────────────────────────────────────────────────────────

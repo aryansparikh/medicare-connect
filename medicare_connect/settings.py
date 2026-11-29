@@ -128,3 +128,15 @@ MESSAGE_TAGS = {
     message_constants.WARNING: 'warning',
     message_constants.ERROR:   'danger',
 }
+
+# ─── Clinic Details (Mission 7A) ──────────────────────────────────────────────
+# Placeholder details used across public and patient-facing pages.
+CLINIC_INFO = {
+    'name': 'MediCare Connect Healthcare Center',
+    'short_description': 'A multi-specialty healthcare and medical guidance center delivering patient-centric consultation and AI-assisted care.',
+    'address': 'Plot 42, Health Avenue, Medical Enclave, Mumbai 400001, Maharashtra, India',
+    'phone': '+91 (022) 5550-0199',
+    'email': 'clinic@medicare-connect.local',
+    'opening_hours': 'Monday – Saturday: 08:00 AM – 08:00 PM (Sunday Closed)',
+    'emergency_number': '112 / +91 (022) 5550-0112',
+}
