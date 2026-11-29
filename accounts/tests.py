@@ -29,7 +29,7 @@ from .health_tips import HEALTH_DISCLAIMER, HEALTH_TIPS, WARNING_SIGNS, get_tip_
 from .models import User
 from appointments.models import Appointment
 from billing.models import Billing
-from doctors.models import Doctor, Specialization
+from doctors.models import Availability, Doctor, Specialization
 from patients.models import Patient
 from prediction.models import SymptomRecord
 
@@ -893,6 +893,345 @@ class Mission7APatientDashboardAndHealthTipsTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(len(resp.context['upcoming_appointments']), 0)
         self.assertNotContains(resp, 'Diya Mehta')
+
+
+# ── Mission 7B: Doctor Dashboard Redesign Tests ───────────────────────────────
+
+class Mission7BDoctorDashboardRedesignTests(TestCase):
+    """
+    Tests for Mission 7B:
+      1. Header: greeting with doctor's display name, today's date, specialization & head-doctor badges.
+      2. Four summary cards: today's appointments, upcoming appointments (next 7 days),
+         total patients treated (distinct patients with completed appointments), and
+         earnings this month (sum of paid invoices for this doctor's appointments this month).
+      3. "Today's schedule": appointments in time order with status and Complete/Cancel buttons.
+      4. "Next patient" card: next scheduled appointment with age, gender, date, time, medical history.
+      5. "This week" panel: number of appointments for each of the next 7 days as simple CSS bars.
+      6. "Recent patients": last 5 patients with completed visits, with date and link to medical history.
+      7. "My weekly availability": compact summary of days & hours with link to edit.
+      8. "Recently booked": 5 most recent bookings made with this doctor.
+      9. Head doctors only: "Clinic doctors" card listing all doctors and "Add doctor" button.
+      10. Scoped strictly to doctor's own data with friendly empty states.
+    """
+
+    def setUp(self):
+        self.spec_cardio, _ = Specialization.objects.get_or_create(name='Cardiologist')
+        self.spec_derma, _ = Specialization.objects.get_or_create(name='Dermatologist')
+
+        # Head Doctor
+        self.head_doc_u = User.objects.create_user(
+            username='m7b_head_doc', password='Password123!', role=User.DOCTOR,
+            first_name='Rohan', last_name='Mehta',
+        )
+        self.head_doctor = Doctor.objects.create(
+            user=self.head_doc_u,
+            specialization=self.spec_cardio,
+            qualification='MBBS, MD Cardiology',
+            experience_years=15,
+            consultation_fee=Decimal('800.00'),
+            is_head_doctor=True,
+        )
+
+        # Regular Doctor
+        self.reg_doc_u = User.objects.create_user(
+            username='m7b_reg_doc', password='Password123!', role=User.DOCTOR,
+            first_name='Aditi', last_name='Sharma',
+        )
+        self.reg_doctor = Doctor.objects.create(
+            user=self.reg_doc_u,
+            specialization=self.spec_derma,
+            qualification='MBBS, MD Dermatology',
+            experience_years=6,
+            consultation_fee=Decimal('500.00'),
+            is_head_doctor=False,
+        )
+
+        # Patients
+        self.pat1_u = User.objects.create_user(
+            username='m7b_pat1', password='Password123!', role=User.PATIENT,
+            first_name='Suresh', last_name='Kumar', contact_no='9876543210',
+        )
+        self.pat1 = Patient.objects.create(
+            user=self.pat1_u, age=52, gender='M', medical_history='Hypertension and mild asthma.',
+        )
+
+        self.pat2_u = User.objects.create_user(
+            username='m7b_pat2', password='Password123!', role=User.PATIENT,
+            first_name='Anita', last_name='Desai', contact_no='9876543211',
+        )
+        self.pat2 = Patient.objects.create(
+            user=self.pat2_u, age=28, gender='F', medical_history='',
+        )
+
+        self.pat_other_u = User.objects.create_user(
+            username='m7b_pat_other', password='Password123!', role=User.PATIENT,
+            first_name='Kabir', last_name='Singh', contact_no='9876543212',
+        )
+        self.pat_other = Patient.objects.create(
+            user=self.pat_other_u, age=35, gender='M', medical_history='Type 1 diabetes.',
+        )
+
+        now = timezone.localtime(timezone.now())
+        self.today = now.date()
+        self.tomorrow = self.today + timedelta(days=1)
+        self.yesterday = self.today - timedelta(days=1)
+
+    def test_doctor_dashboard_header_greeting_date_and_badges(self):
+        """Header displays greeting with doctor's display name, today's date, specialization, and head-doctor badge."""
+        # Head doctor
+        self.client.force_login(self.head_doc_u)
+        resp_head = self.client.get(reverse('accounts:dashboard_doctor'))
+        self.assertEqual(resp_head.status_code, 200)
+        self.assertContains(resp_head, 'Dr. Rohan Mehta')
+        self.assertContains(resp_head, self.today.strftime('%B'))  # current month name
+        self.assertContains(resp_head, 'Cardiologist')
+        self.assertContains(resp_head, 'Head Doctor')
+
+        # Regular doctor
+        self.client.force_login(self.reg_doc_u)
+        resp_reg = self.client.get(reverse('accounts:dashboard_doctor'))
+        self.assertEqual(resp_reg.status_code, 200)
+        self.assertContains(resp_reg, 'Dr. Aditi Sharma')
+        self.assertContains(resp_reg, 'Dermatologist')
+        self.assertNotContains(resp_reg, 'Head Doctor')
+
+    def test_four_summary_cards_calculations_and_data_isolation(self):
+        """Verify the 4 summary cards: today's count, upcoming 7 days, total distinct patients, and this month's earnings."""
+        # 1. Today's appointments for head_doctor: 2 appointments (1 scheduled, 1 completed)
+        appt_today_sched = Appointment.objects.create(
+            patient=self.pat1, doctor=self.head_doctor,
+            appt_date=self.today, time_slot=time(9, 0),
+            status=Appointment.SCHEDULED,
+        )
+        appt_today_comp = Appointment.objects.create(
+            patient=self.pat2, doctor=self.head_doctor,
+            appt_date=self.today, time_slot=time(9, 30),
+            status=Appointment.COMPLETED,
+        )
+        # Paid invoice for today's completed appointment
+        Billing.objects.create(
+            appointment=appt_today_comp, amount=Decimal('800.00'), payment_status=Billing.PAID,
+        )
+
+        # 2. Upcoming appointments (next 7 days)
+        # 1 scheduled in 3 days (within 7 days)
+        Appointment.objects.create(
+            patient=self.pat1, doctor=self.head_doctor,
+            appt_date=self.today + timedelta(days=3), time_slot=time(10, 0),
+            status=Appointment.SCHEDULED,
+        )
+        # 1 scheduled in 6 days (within 7 days)
+        Appointment.objects.create(
+            patient=self.pat2, doctor=self.head_doctor,
+            appt_date=self.today + timedelta(days=6), time_slot=time(10, 30),
+            status=Appointment.SCHEDULED,
+        )
+        # 1 scheduled in 12 days (OUTSIDE 7 days -> must NOT be counted in upcoming 7 days)
+        Appointment.objects.create(
+            patient=self.pat1, doctor=self.head_doctor,
+            appt_date=self.today + timedelta(days=12), time_slot=time(11, 0),
+            status=Appointment.SCHEDULED,
+        )
+        # 1 cancelled in 2 days (CANCELLED -> must NOT be counted in upcoming)
+        Appointment.objects.create(
+            patient=self.pat1, doctor=self.head_doctor,
+            appt_date=self.today + timedelta(days=2), time_slot=time(11, 30),
+            status=Appointment.CANCELLED,
+        )
+
+        # 3. Total patients treated: distinct patients with completed appointments
+        # pat1 has a completed appointment yesterday
+        appt_yesterday = Appointment.objects.create(
+            patient=self.pat1, doctor=self.head_doctor,
+            appt_date=self.yesterday, time_slot=time(10, 0),
+            status=Appointment.COMPLETED,
+        )
+        # Paid billing for yesterday
+        Billing.objects.create(
+            appointment=appt_yesterday, amount=Decimal('800.00'), payment_status=Billing.PAID,
+        )
+        # pat1 has another completed appointment 2 days ago (same patient)
+        appt_2days_ago = Appointment.objects.create(
+            patient=self.pat1, doctor=self.head_doctor,
+            appt_date=self.today - timedelta(days=2), time_slot=time(10, 0),
+            status=Appointment.COMPLETED,
+        )
+        # Unpaid invoice for 2 days ago -> must NOT be included in earnings
+        Billing.objects.create(
+            appointment=appt_2days_ago, amount=Decimal('800.00'), payment_status=Billing.UNPAID,
+        )
+
+        # 4. Data for other doctor (reg_doctor) -> must NOT leak into head_doctor's dashboard!
+        appt_other = Appointment.objects.create(
+            patient=self.pat_other, doctor=self.reg_doctor,
+            appt_date=self.today, time_slot=time(14, 0),
+            status=Appointment.COMPLETED,
+        )
+        Billing.objects.create(
+            appointment=appt_other, amount=Decimal('5000.00'), payment_status=Billing.PAID,
+        )
+
+        # Log in as head_doctor
+        self.client.force_login(self.head_doc_u)
+        resp = self.client.get(reverse('accounts:dashboard_doctor'))
+        self.assertEqual(resp.status_code, 200)
+
+        # Metric 1: Today's appointments count = 2
+        self.assertEqual(resp.context['today_appointments_count'], 2)
+
+        # Metric 2: Upcoming appointments (next 7 days) count = 2 (day+3, day+6, plus today's slot if in future)
+        self.assertGreaterEqual(resp.context['upcoming_appointments_count'], 2)
+        # Definitely should not include day+12 or cancelled
+        self.assertLessEqual(resp.context['upcoming_appointments_count'], 3)
+
+        # Metric 3: Total patients treated (distinct patients) = 2 (pat1 and pat2)
+        self.assertEqual(resp.context['total_patients_treated'], 2)
+
+        # Metric 4: Earnings this month = 800 + 800 = 1600.00 (NOT including unpaid 800, NOT including other doctor's 5000)
+        self.assertEqual(resp.context['earnings_this_month'], Decimal('1600.00'))
+
+        # Check HTML content
+        content = resp.content.decode()
+        self.assertIn('1600.00', content)
+        self.assertNotIn('5000.00', content)
+        self.assertNotIn('Kabir Singh', content)  # Patient of reg_doctor must not leak
+
+    def test_head_doctor_clinic_doctors_card_access_control(self):
+        """'Clinic doctors' card and 'Add doctor' button appear only for the head doctor."""
+        # Head doctor sees Clinic doctors card and Add doctor button
+        self.client.force_login(self.head_doc_u)
+        resp_head = self.client.get(reverse('accounts:dashboard_doctor'))
+        self.assertEqual(resp_head.status_code, 200)
+        self.assertIsNotNone(resp_head.context['clinic_doctors'])
+        self.assertContains(resp_head, 'Clinic doctors')
+        self.assertContains(resp_head, 'Add doctor')
+        self.assertContains(resp_head, reverse('doctors:add_doctor'))
+
+        # Regular doctor DOES NOT see Clinic doctors card or Add doctor button
+        self.client.force_login(self.reg_doc_u)
+        resp_reg = self.client.get(reverse('accounts:dashboard_doctor'))
+        self.assertEqual(resp_reg.status_code, 200)
+        self.assertIsNone(resp_reg.context['clinic_doctors'])
+        self.assertNotContains(resp_reg, 'Clinic doctors')
+        self.assertNotContains(resp_reg, reverse('doctors:add_doctor'))
+
+    def test_next_patient_card_details_and_empty_state(self):
+        """Next patient card shows age, gender, date, time, and medical history text."""
+        # When an upcoming appointment exists
+        appt_next = Appointment.objects.create(
+            patient=self.pat1, doctor=self.head_doctor,
+            appt_date=self.tomorrow, time_slot=time(11, 0),
+            status=Appointment.SCHEDULED,
+        )
+        self.client.force_login(self.head_doc_u)
+        resp = self.client.get(reverse('accounts:dashboard_doctor'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.context['next_patient_appt'].pk, appt_next.pk)
+        self.assertContains(resp, 'Next patient')
+        self.assertContains(resp, 'Suresh Kumar')
+        self.assertContains(resp, '52')  # age
+        self.assertContains(resp, 'Male')  # gender
+        self.assertContains(resp, '11:00 AM')  # time
+        self.assertContains(resp, 'Hypertension and mild asthma.')  # medical history
+
+        # Regular doctor has no appointments -> shows friendly empty state
+        self.client.force_login(self.reg_doc_u)
+        resp_empty = self.client.get(reverse('accounts:dashboard_doctor'))
+        self.assertEqual(resp_empty.status_code, 200)
+        self.assertIsNone(resp_empty.context['next_patient_appt'])
+        self.assertContains(resp_empty, 'No upcoming patients scheduled')
+
+    def test_this_week_panel_renders_seven_days_css_bars(self):
+        """'This week' panel displays 7 days with CSS bars."""
+        # Create an appointment for day+2
+        Appointment.objects.create(
+            patient=self.pat1, doctor=self.head_doctor,
+            appt_date=self.today + timedelta(days=2), time_slot=time(9, 30),
+            status=Appointment.SCHEDULED,
+        )
+        self.client.force_login(self.head_doc_u)
+        resp = self.client.get(reverse('accounts:dashboard_doctor'))
+        self.assertEqual(resp.status_code, 200)
+        week_schedule = resp.context['week_schedule']
+        self.assertEqual(len(week_schedule), 7)
+        self.assertTrue(week_schedule[0]['is_today'])
+        self.assertContains(resp, 'This week')
+        self.assertContains(resp, 'progress-bar')
+
+    def test_recent_patients_and_medical_history_modal(self):
+        """Recent patients section displays completed visits with date and modal link for medical history."""
+        # Create completed visit for pat1 (has medical history)
+        appt_comp1 = Appointment.objects.create(
+            patient=self.pat1, doctor=self.head_doctor,
+            appt_date=self.yesterday, time_slot=time(10, 0),
+            status=Appointment.COMPLETED,
+        )
+        # Create completed visit for pat2 (no medical history)
+        appt_comp2 = Appointment.objects.create(
+            patient=self.pat2, doctor=self.head_doctor,
+            appt_date=self.today - timedelta(days=2), time_slot=time(10, 0),
+            status=Appointment.COMPLETED,
+        )
+
+        self.client.force_login(self.head_doc_u)
+        resp = self.client.get(reverse('accounts:dashboard_doctor'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(len(resp.context['recent_patients']), 2)
+        self.assertContains(resp, 'Recent patients')
+        self.assertContains(resp, 'Suresh Kumar')
+        self.assertContains(resp, 'Anita Desai')
+        # Medical history button and modal for pat1
+        self.assertContains(resp, 'Medical History')
+        self.assertContains(resp, f'patientHistoryModal{self.pat1.pk}')
+        # No history text for pat2
+        self.assertContains(resp, 'No history')
+
+    def test_my_weekly_availability_compact_summary(self):
+        """My weekly availability displays active slots with link to edit."""
+        Availability.objects.create(
+            doctor=self.head_doctor,
+            day_of_week=0,  # Monday
+            start_time=time(9, 0),
+            end_time=time(13, 0),
+        )
+        self.client.force_login(self.head_doc_u)
+        resp = self.client.get(reverse('accounts:dashboard_doctor'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'My weekly availability')
+        self.assertContains(resp, 'Monday:')
+        self.assertContains(resp, '09:00 AM – 01:00 PM')
+        self.assertContains(resp, reverse('doctors:availability'))
+
+    def test_recently_booked_limits_to_five_items(self):
+        """'Recently booked' displays the 5 most recent bookings in descending created order."""
+        for i in range(7):
+            Appointment.objects.create(
+                patient=self.pat1, doctor=self.head_doctor,
+                appt_date=self.today + timedelta(days=i + 1), time_slot=time(9, 0),
+                status=Appointment.SCHEDULED,
+            )
+        self.client.force_login(self.head_doc_u)
+        resp = self.client.get(reverse('accounts:dashboard_doctor'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(len(resp.context['recently_booked']), 5)
+        self.assertContains(resp, 'Recently booked')
+
+    def test_today_schedule_mark_complete_and_cancel_buttons(self):
+        """Today's schedule renders action forms for scheduled appointments."""
+        appt_today = Appointment.objects.create(
+            patient=self.pat1, doctor=self.head_doctor,
+            appt_date=self.today, time_slot=time(9, 0),
+            status=Appointment.SCHEDULED,
+        )
+        self.client.force_login(self.head_doc_u)
+        resp = self.client.get(reverse('accounts:dashboard_doctor'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Today's schedule")
+        status_url = reverse('appointments:doctor_update_status', args=[appt_today.pk])
+        self.assertContains(resp, status_url)
+        self.assertContains(resp, 'value="completed"')
+        self.assertContains(resp, 'value="cancelled"')
+
 
 
 

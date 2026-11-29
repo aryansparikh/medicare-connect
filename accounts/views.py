@@ -8,6 +8,7 @@ other apps. It is re-exported here for backwards compatibility during
 the transition period.
 """
 
+from datetime import timedelta
 from decimal import Decimal
 from django.conf import settings
 from django.contrib import messages
@@ -179,16 +180,28 @@ def patient_dashboard(request):
 @role_required('doctor')
 def doctor_dashboard(request):
     """
-    Doctor dashboard:
-      - today's appointments
-      - count of upcoming appointments
-    (Quick links removed in Mission 7A)
+    Mission 7B: Doctor Dashboard redesign (Hospital Doctor Portal)
+      1. Header: greeting with display name, today's date, specialization & head-doctor badges
+      2. Four summary cards:
+         - Today's appointments count
+         - Upcoming appointments count (next 7 days)
+         - Total patients treated (distinct patients with completed appointments)
+         - Earnings this month (sum of paid invoices for this doctor's appointments this month)
+      3. Today's schedule: timeline/table of today's appointments in time order with status & actions
+      4. Next patient card: next scheduled appointment today or later with age, gender, date, time, medical history
+      5. This week panel: number of appointments for each of the next 7 days as simple CSS bars
+      6. Recent patients: last 5 patients with completed visits with date and link to medical history
+      7. My weekly availability: compact summary of days & hours with link to edit
+      8. Recently booked: 5 most recent bookings made with this doctor
+      9. Head doctors only: Clinic doctors card listing all doctors with specialization, status, and Add doctor button
+      10. Scoped strictly to this doctor's own data with friendly empty states
     """
     doctor = getattr(request.user, 'doctor_profile', None)
     now = timezone.localtime(timezone.now())
     today = now.date()
 
     if doctor:
+        # 1. Today's appointments in time order
         today_appointments = (
             Appointment.objects.filter(
                 doctor=doctor,
@@ -197,27 +210,146 @@ def doctor_dashboard(request):
             .select_related('patient__user')
             .order_by('time_slot')
         )
-        upcoming_filter = Q(appt_date__gt=today) | Q(
-            appt_date=today, time_slot__gte=now.time()
+        today_appointments_count = today_appointments.count()
+
+        # 2. Upcoming appointments (next 7 days):
+        # Scheduled appointments from today (upcoming slot) up to today + 7 days
+        next_7_days = today + timedelta(days=7)
+        upcoming_7_filter = (
+            Q(appt_date__gt=today, appt_date__lte=next_7_days)
+            | Q(appt_date=today, time_slot__gte=now.time())
         )
         upcoming_appointments_count = (
             Appointment.objects.filter(
                 doctor=doctor,
                 status=Appointment.SCHEDULED,
             )
-            .filter(upcoming_filter)
+            .filter(upcoming_7_filter)
             .count()
         )
+
+        # 3. Total patients treated: distinct patients with completed appointments
+        total_patients_treated = (
+            Appointment.objects.filter(
+                doctor=doctor,
+                status=Appointment.COMPLETED,
+            )
+            .values('patient')
+            .distinct()
+            .count()
+        )
+
+        # 4. Earnings this month: sum of paid invoices for this doctor's appointments this month
+        earnings_aggregate = Billing.objects.filter(
+            appointment__doctor=doctor,
+            payment_status=Billing.PAID,
+            appointment__appt_date__year=today.year,
+            appointment__appt_date__month=today.month,
+        ).aggregate(total=Sum('amount'))
+        earnings_this_month = earnings_aggregate['total'] or Decimal('0.00')
+
+        # 5. Next patient card: next scheduled appointment today or later
+        next_patient_filter = Q(appt_date__gt=today) | Q(
+            appt_date=today, time_slot__gte=now.time()
+        )
+        next_patient_appt = (
+            Appointment.objects.filter(
+                doctor=doctor,
+                status=Appointment.SCHEDULED,
+            )
+            .filter(next_patient_filter)
+            .select_related('patient__user')
+            .order_by('appt_date', 'time_slot')
+            .first()
+        )
+
+        # 6. "This week" panel: number of appointments for each of the next 7 days
+        week_schedule = []
+        max_week_count = 0
+        for day_offset in range(7):
+            day_date = today + timedelta(days=day_offset)
+            day_count = (
+                Appointment.objects.filter(
+                    doctor=doctor,
+                    appt_date=day_date,
+                )
+                .exclude(status=Appointment.CANCELLED)
+                .count()
+            )
+            if day_count > max_week_count:
+                max_week_count = day_count
+            week_schedule.append({
+                'date': day_date,
+                'day_name': 'Today' if day_offset == 0 else day_date.strftime('%a'),
+                'is_today': day_offset == 0,
+                'count': day_count,
+            })
+
+        for item in week_schedule:
+            if max_week_count > 0:
+                item['percentage'] = max(int((item['count'] / max_week_count) * 100), 6 if item['count'] > 0 else 0)
+            else:
+                item['percentage'] = 0
+
+        # 7. Recent patients: last 5 patients with completed visits
+        recent_patients = (
+            Appointment.objects.filter(
+                doctor=doctor,
+                status=Appointment.COMPLETED,
+            )
+            .select_related('patient__user')
+            .order_by('-appt_date', '-time_slot')[:5]
+        )
+
+        # 8. Weekly availability: compact summary of days & hours
+        availability_slots = (
+            doctor.availability_slots.all().order_by('day_of_week', 'start_time')
+        )
+
+        # 9. Recently booked: 5 most recent bookings made with this doctor
+        recently_booked = (
+            Appointment.objects.filter(doctor=doctor)
+            .select_related('patient__user')
+            .order_by('-created_at')[:5]
+        )
+
+        # 10. Head doctor only: Clinic doctors
+        if doctor.is_head_doctor:
+            clinic_doctors = (
+                Doctor.objects.select_related('user', 'specialization')
+                .order_by('specialization__name', 'user__last_name', 'user__first_name')
+            )
+        else:
+            clinic_doctors = None
+
     else:
         today_appointments = Appointment.objects.none()
+        today_appointments_count = 0
         upcoming_appointments_count = 0
+        total_patients_treated = 0
+        earnings_this_month = Decimal('0.00')
+        next_patient_appt = None
+        week_schedule = []
+        recent_patients = Appointment.objects.none()
+        availability_slots = []
+        recently_booked = Appointment.objects.none()
+        clinic_doctors = None
 
     context = {
         'doctor': doctor,
+        'today': today,
         'today_appointments': today_appointments,
-        'today_appointments_count': today_appointments.count(),
+        'today_appointments_count': today_appointments_count,
         'upcoming_appointments_count': upcoming_appointments_count,
         'upcoming_count': upcoming_appointments_count,
+        'total_patients_treated': total_patients_treated,
+        'earnings_this_month': earnings_this_month,
+        'next_patient_appt': next_patient_appt,
+        'week_schedule': week_schedule,
+        'recent_patients': recent_patients,
+        'availability_slots': availability_slots,
+        'recently_booked': recently_booked,
+        'clinic_doctors': clinic_doctors,
     }
     return render(request, 'accounts/dashboard_doctor.html', context)
 

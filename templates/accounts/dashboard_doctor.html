@@ -1,147 +1,512 @@
 {% extends "base.html" %}
-{% block title %}Doctor Dashboard – MediCare Connect{% endblock %}
+{% block title %}Doctor Portal – MediCare Connect{% endblock %}
 
 {% block content %}
-<!-- Welcome Header -->
-<div class="d-flex align-items-center justify-content-between mb-4">
+{# 1. Header: Greeting, Date, Specialization & Head Doctor Badges #}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
   <div class="d-flex align-items-center">
-    <i class="bi bi-clipboard2-pulse fs-2 text-primary me-3"></i>
+    <div class="p-3 bg-primary-subtle text-primary rounded-circle me-3">
+      <i class="bi bi-hospital fs-2"></i>
+    </div>
     <div>
-      <h2 class="mb-1">
-        Welcome, {% if user.doctor_profile %}{{ user.doctor_profile.display_name }}{% else %}Dr. {{ user.get_full_name|default:user.username }}{% endif %}!
+      <h2 class="mb-1 fw-bold text-dark">
+        Welcome, {% if doctor %}{{ doctor.display_name }}{% else %}Dr. {{ user.get_full_name|default:user.username }}{% endif %}!
       </h2>
       <div class="d-flex flex-wrap align-items-center gap-2">
-        <span class="badge bg-info text-dark">{{ user.get_role_display }}</span>
-        {% if user.doctor_profile %}
-          <span class="badge bg-primary">{{ user.doctor_profile.specialization.name }}</span>
-          {% if user.doctor_profile.is_head_doctor %}
-            <span class="badge bg-warning text-dark">Head Doctor</span>
+        <span class="text-muted small me-1">
+          <i class="bi bi-calendar3 me-1"></i>{{ today|date:"l, F j, Y" }}
+        </span>
+        <span class="badge bg-info text-dark">Doctor</span>
+        {% if doctor %}
+          <span class="badge bg-primary">{{ doctor.specialization.name }}</span>
+          {% if doctor.is_head_doctor %}
+            <span class="badge bg-warning text-dark">
+              <i class="bi bi-star-fill me-1"></i>Head Doctor
+            </span>
           {% endif %}
         {% endif %}
       </div>
     </div>
   </div>
-  <div>
-    <a href="{% url 'appointments:doctor_list' %}" class="btn btn-primary btn-sm">
+  <div class="d-flex gap-2">
+    <a href="{% url 'appointments:doctor_list' %}" class="btn btn-outline-primary btn-sm">
       <i class="bi bi-calendar2-week me-1"></i>All Appointments
+    </a>
+    <a href="{% url 'doctors:availability' %}" class="btn btn-outline-secondary btn-sm">
+      <i class="bi bi-clock me-1"></i>Availability
     </a>
   </div>
 </div>
 
-<!-- Overview Metric Cards -->
+<!-- 2. Four Summary Metric Cards -->
 <div class="row g-3 mb-4">
-  <!-- Today's Appointments Count -->
-  <div class="col-md-4">
+  <!-- Today's Appointments -->
+  <div class="col-sm-6 col-xl-3">
     <div class="card shadow-sm border-0 border-start border-4 border-primary h-100 bg-white">
       <div class="card-body">
         <div class="d-flex align-items-center justify-content-between mb-2">
           <span class="text-muted small text-uppercase fw-semibold">Today's Appointments</span>
           <i class="bi bi-calendar-check fs-4 text-primary"></i>
         </div>
-        <h3 class="fw-bold mb-1 text-primary">{{ today_appointments.count }}</h3>
-        <p class="text-muted small mb-0">Scheduled consultations for today</p>
+        <h3 class="fw-bold mb-1 text-primary">{{ today_appointments_count }}</h3>
+        <p class="text-muted small mb-0">Scheduled for today</p>
       </div>
     </div>
   </div>
 
-  <!-- Upcoming Appointments Count -->
-  <div class="col-md-4">
+  <!-- Upcoming Appointments (Next 7 Days) -->
+  <div class="col-sm-6 col-xl-3">
     <div class="card shadow-sm border-0 border-start border-4 border-info h-100 bg-white">
       <div class="card-body">
         <div class="d-flex align-items-center justify-content-between mb-2">
-          <span class="text-muted small text-uppercase fw-semibold">Upcoming Appointments</span>
-          <i class="bi bi-calendar2-week fs-4 text-info"></i>
+          <span class="text-muted small text-uppercase fw-semibold">Upcoming (7 Days)</span>
+          <i class="bi bi-calendar-week fs-4 text-info"></i>
         </div>
         <h3 class="fw-bold mb-1 text-info">{{ upcoming_appointments_count }}</h3>
-        <p class="text-muted small mb-0">Total future scheduled sessions</p>
+        <p class="text-muted small mb-0">Next 7 days scheduled</p>
       </div>
     </div>
   </div>
 
-  <!-- Consultation Fee & Experience -->
-  <div class="col-md-4">
+  <!-- Total Patients Treated -->
+  <div class="col-sm-6 col-xl-3">
     <div class="card shadow-sm border-0 border-start border-4 border-success h-100 bg-white">
       <div class="card-body">
         <div class="d-flex align-items-center justify-content-between mb-2">
-          <span class="text-muted small text-uppercase fw-semibold">Consultation Fee</span>
-          <i class="bi bi-cash-coin fs-4 text-success"></i>
+          <span class="text-muted small text-uppercase fw-semibold">Total Patients Treated</span>
+          <i class="bi bi-person-check fs-4 text-success"></i>
         </div>
-        <h3 class="fw-bold mb-1 text-success">
-          ₹{% if user.doctor_profile %}{{ user.doctor_profile.consultation_fee }}{% else %}0{% endif %}
-        </h3>
-        <p class="text-muted small mb-0">
-          {% if user.doctor_profile and user.doctor_profile.experience_years %}
-            {{ user.doctor_profile.experience_years }} years experience
-          {% else %}
-            Standard consultation rate
-          {% endif %}
-        </p>
+        <h3 class="fw-bold mb-1 text-success">{{ total_patients_treated }}</h3>
+        <p class="text-muted small mb-0">Distinct patients completed</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Earnings This Month -->
+  <div class="col-sm-6 col-xl-3">
+    <div class="card shadow-sm border-0 border-start border-4 border-warning h-100 bg-white">
+      <div class="card-body">
+        <div class="d-flex align-items-center justify-content-between mb-2">
+          <span class="text-muted small text-uppercase fw-semibold">Earnings This Month</span>
+          <i class="bi bi-cash-coin fs-4 text-warning"></i>
+        </div>
+        <h3 class="fw-bold mb-1 text-dark">₹{{ earnings_this_month }}</h3>
+        <p class="text-muted small mb-0">Paid consultation fees</p>
       </div>
     </div>
   </div>
 </div>
 
-<!-- Today's Appointments Section -->
-<div class="card shadow-sm border-0 mb-4 bg-white">
-  <div class="card-header bg-light py-3 d-flex justify-content-between align-items-center">
-    <h5 class="mb-0 fw-bold">
-      <i class="bi bi-calendar-day me-2 text-primary"></i>Today's Appointments
-    </h5>
-    <span class="badge bg-secondary">{{ today_appointments.count }} scheduled</span>
-  </div>
-  <div class="card-body p-0">
-    {% if today_appointments %}
-      <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0">
-          <thead class="table-light">
-            <tr>
-              <th scope="col" style="width: 140px;">Time Slot</th>
-              <th scope="col">Patient</th>
-              <th scope="col">Contact No.</th>
-              <th scope="col">Status</th>
-              <th scope="col" class="text-end" style="width: 140px;">Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for appt in today_appointments %}
-              <tr>
-                <td>
-                  <span class="badge bg-light text-dark border px-2 py-1 fs-6">
-                    <i class="bi bi-clock me-1 text-primary"></i>{{ appt.time_slot|time:"h:i A" }}
-                  </span>
-                </td>
-                <td>
-                  <span class="fw-semibold">{{ appt.patient.user.get_full_name|default:appt.patient.user.username }}</span>
-                </td>
-                <td class="text-muted">
-                  {{ appt.patient.user.contact_no|default:"—" }}
-                </td>
-                <td>
-                  {% if appt.status == 'scheduled' %}
-                    <span class="badge bg-primary">Scheduled</span>
-                  {% elif appt.status == 'completed' %}
-                    <span class="badge bg-success">Completed</span>
-                  {% elif appt.status == 'cancelled' %}
-                    <span class="badge bg-secondary">Cancelled</span>
-                  {% endif %}
-                </td>
-                <td class="text-end">
-                  <a href="{% url 'appointments:doctor_list' %}" class="btn btn-outline-primary btn-sm">
-                    Manage
-                  </a>
-                </td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
+<!-- Main Section: 2 Columns Layout -->
+<div class="row g-4 mb-4">
+
+  <!-- Left Column: Primary Operational Stream -->
+  <div class="col-lg-8">
+
+    <!-- 3. Today's Schedule -->
+    <div class="card shadow-sm border-0 mb-4 bg-white">
+      <div class="card-header bg-light py-3 d-flex justify-content-between align-items-center">
+        <h5 class="mb-0 fw-bold">
+          <i class="bi bi-clock-history text-primary me-2"></i>Today's schedule
+        </h5>
+        <span class="badge bg-primary">{{ today_appointments_count }} consultation{{ today_appointments_count|pluralize }}</span>
       </div>
-    {% else %}
-      <div class="p-4 text-center text-muted">
-        <i class="bi bi-calendar2-check display-6 text-muted mb-2 d-inline-block"></i>
-        <h6 class="text-muted mb-1">No appointments scheduled for today</h6>
-        <p class="small text-muted mb-0">Enjoy your day or update your weekly availability below.</p>
+      <div class="card-body p-0">
+        {% if today_appointments %}
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th scope="col" style="width: 130px;">Time</th>
+                  <th scope="col">Patient</th>
+                  <th scope="col">Contact</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" class="text-end" style="min-width: 170px;">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for appt in today_appointments %}
+                  <tr>
+                    <td>
+                      <span class="badge bg-light text-dark border px-2 py-1">
+                        <i class="bi bi-clock me-1 text-primary"></i>{{ appt.time_slot|time:"h:i A" }}
+                      </span>
+                    </td>
+                    <td>
+                      <span class="fw-semibold text-dark">
+                        {{ appt.patient.user.get_full_name|default:appt.patient.user.username }}
+                      </span>
+                    </td>
+                    <td class="text-muted small">
+                      {{ appt.patient.user.contact_no|default:"—" }}
+                    </td>
+                    <td>
+                      {% if appt.status == 'scheduled' %}
+                        <span class="badge bg-primary">Scheduled</span>
+                      {% elif appt.status == 'completed' %}
+                        <span class="badge bg-success">Completed</span>
+                      {% elif appt.status == 'cancelled' %}
+                        <span class="badge bg-secondary">Cancelled</span>
+                      {% endif %}
+                    </td>
+                    <td class="text-end">
+                      {% if appt.status == 'scheduled' %}
+                        <form method="post" action="{% url 'appointments:doctor_update_status' appt.pk %}" class="d-inline">
+                          {% csrf_token %}
+                          <input type="hidden" name="status" value="completed">
+                          <button type="submit" class="btn btn-success btn-sm me-1" title="Mark Completed">
+                            <i class="bi bi-check-circle me-1"></i>Complete
+                          </button>
+                        </form>
+                        <form method="post" action="{% url 'appointments:doctor_update_status' appt.pk %}" class="d-inline">
+                          {% csrf_token %}
+                          <input type="hidden" name="status" value="cancelled">
+                          <button type="submit" class="btn btn-outline-danger btn-sm" title="Cancel Appointment">
+                            <i class="bi bi-x-circle me-1"></i>Cancel
+                          </button>
+                        </form>
+                      {% else %}
+                        <span class="text-muted small">—</span>
+                      {% endif %}
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <div class="p-4 text-center text-muted">
+            <i class="bi bi-calendar-check display-6 text-muted mb-2 d-inline-block"></i>
+            <h6 class="text-muted mb-1">No appointments scheduled for today</h6>
+            <p class="small text-muted mb-0">You have a clear schedule today.</p>
+          </div>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- 6. Recent Patients (Last 5 with completed visits) -->
+    <div class="card shadow-sm border-0 mb-4 bg-white">
+      <div class="card-header bg-light py-3 d-flex justify-content-between align-items-center">
+        <div>
+          <h5 class="mb-0 fw-bold">
+            <i class="bi bi-people text-success me-2"></i>Recent patients
+          </h5>
+          <small class="text-muted">Last 5 patients with completed visits</small>
+        </div>
+      </div>
+      <div class="card-body p-0">
+        {% if recent_patients %}
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th scope="col">Patient</th>
+                  <th scope="col">Visit Date</th>
+                  <th scope="col">Time</th>
+                  <th scope="col" class="text-end">Medical History</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for appt in recent_patients %}
+                  <tr>
+                    <td>
+                      <div class="fw-semibold text-dark">
+                        {{ appt.patient.user.get_full_name|default:appt.patient.user.username }}
+                      </div>
+                      <small class="text-muted">
+                        {% if appt.patient.age %}Age: {{ appt.patient.age }}{% endif %}
+                        {% if appt.patient.gender %}({{ appt.patient.get_gender_display }}){% endif %}
+                      </small>
+                    </td>
+                    <td>
+                      <span class="small">{{ appt.appt_date|date:"M d, Y" }}</span>
+                    </td>
+                    <td>
+                      <span class="small text-muted">{{ appt.time_slot|time:"h:i A" }}</span>
+                    </td>
+                    <td class="text-end">
+                      {% if appt.patient.medical_history %}
+                        <button type="button"
+                                class="btn btn-outline-info btn-sm"
+                                data-bs-toggle="modal"
+                                data-bs-target="#patientHistoryModal{{ appt.patient.pk }}">
+                          <i class="bi bi-file-earmark-medical me-1"></i>Medical History
+                        </button>
+
+                        <!-- Modal for patient medical history -->
+                        <div class="modal fade text-start"
+                             id="patientHistoryModal{{ appt.patient.pk }}"
+                             tabindex="-1"
+                             aria-labelledby="patientHistoryModalLabel{{ appt.patient.pk }}"
+                             aria-hidden="true">
+                          <div class="modal-dialog">
+                            <div class="modal-content">
+                              <div class="modal-header">
+                                <h5 class="modal-title" id="patientHistoryModalLabel{{ appt.patient.pk }}">
+                                  <i class="bi bi-file-medical text-primary me-2"></i>Medical History
+                                </h5>
+                                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                              </div>
+                              <div class="modal-body">
+                                <h6 class="fw-bold mb-1">
+                                  {{ appt.patient.user.get_full_name|default:appt.patient.user.username }}
+                                </h6>
+                                <p class="text-muted small mb-3">
+                                  {% if appt.patient.age %}Age: {{ appt.patient.age }} yrs{% endif %}
+                                  {% if appt.patient.gender %} | Gender: {{ appt.patient.get_gender_display }}{% endif %}
+                                </p>
+                                <hr class="my-2">
+                                <h6 class="text-secondary small fw-bold text-uppercase">Recorded Medical History:</h6>
+                                <p class="mb-0 text-dark bg-light p-3 rounded border" style="white-space: pre-wrap;">{{ appt.patient.medical_history }}</p>
+                              </div>
+                              <div class="modal-footer">
+                                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      {% else %}
+                        <span class="text-muted small">No history</span>
+                      {% endif %}
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <div class="p-4 text-center text-muted">
+            <i class="bi bi-people display-6 text-muted mb-2 d-inline-block"></i>
+            <h6 class="text-muted mb-1">No completed visits yet</h6>
+            <p class="small text-muted mb-0">Completed patient consultations will appear here.</p>
+          </div>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- 8. Recently Booked (5 most recent bookings made with this doctor) -->
+    <div class="card shadow-sm border-0 mb-4 bg-white">
+      <div class="card-header bg-light py-3 d-flex justify-content-between align-items-center">
+        <div>
+          <h5 class="mb-0 fw-bold">
+            <i class="bi bi-bookmark-check text-info me-2"></i>Recently booked
+          </h5>
+          <small class="text-muted">5 most recent bookings made with this doctor</small>
+        </div>
+      </div>
+      <div class="card-body p-0">
+        {% if recently_booked %}
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th scope="col">Patient</th>
+                  <th scope="col">Appointment Slot</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" class="text-end">Booked On</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for appt in recently_booked %}
+                  <tr>
+                    <td>
+                      <span class="fw-semibold text-dark">
+                        {{ appt.patient.user.get_full_name|default:appt.patient.user.username }}
+                      </span>
+                    </td>
+                    <td>
+                      <span class="small">
+                        {{ appt.appt_date|date:"D, M d" }} at {{ appt.time_slot|time:"h:i A" }}
+                      </span>
+                    </td>
+                    <td>
+                      {% if appt.status == 'scheduled' %}
+                        <span class="badge bg-primary">Scheduled</span>
+                      {% elif appt.status == 'completed' %}
+                        <span class="badge bg-success">Completed</span>
+                      {% elif appt.status == 'cancelled' %}
+                        <span class="badge bg-secondary">Cancelled</span>
+                      {% endif %}
+                    </td>
+                    <td class="text-end text-muted small">
+                      {{ appt.created_at|date:"M d, H:i" }}
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <div class="p-4 text-center text-muted">
+            <i class="bi bi-calendar-x display-6 text-muted mb-2 d-inline-block"></i>
+            <h6 class="text-muted mb-1">No bookings found</h6>
+            <p class="small text-muted mb-0">Appointments booked with you will appear here.</p>
+          </div>
+        {% endif %}
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Right Column: Sidebar Panels -->
+  <div class="col-lg-4">
+
+    <!-- 4. Next Patient Card -->
+    <div class="card shadow-sm border-0 border-start border-4 border-primary mb-4 bg-white">
+      <div class="card-body p-3">
+        <div class="d-flex align-items-center justify-content-between mb-2">
+          <h5 class="fw-bold mb-0 text-primary">
+            <i class="bi bi-person-badge me-2"></i>Next patient
+          </h5>
+          <span class="badge bg-primary-subtle text-primary border border-primary">Upcoming</span>
+        </div>
+        {% if next_patient_appt %}
+          <h4 class="fw-bold text-dark mb-1">
+            {{ next_patient_appt.patient.user.get_full_name|default:next_patient_appt.patient.user.username }}
+          </h4>
+          <div class="mb-2">
+            <span class="badge bg-light text-dark border">
+              <i class="bi bi-calendar-event text-primary me-1"></i>
+              {{ next_patient_appt.appt_date|date:"D, M d, Y" }} at {{ next_patient_appt.time_slot|time:"h:i A" }}
+            </span>
+          </div>
+          <div class="small text-muted mb-2">
+            <div>
+              <strong>Age:</strong> {{ next_patient_appt.patient.age|default:"N/A" }} &nbsp;|&nbsp;
+              <strong>Gender:</strong> {{ next_patient_appt.patient.get_gender_display|default:"N/A" }}
+            </div>
+            <div>
+              <strong>Contact:</strong> {{ next_patient_appt.patient.user.contact_no|default:"—" }}
+            </div>
+          </div>
+          <div class="p-3 bg-light rounded border mt-2">
+            <div class="fw-semibold small text-secondary mb-1">
+              <i class="bi bi-file-medical text-primary me-1"></i>Medical History:
+            </div>
+            <p class="small mb-0 text-dark" style="white-space: pre-wrap;">{{ next_patient_appt.patient.medical_history|default:"No medical history recorded." }}</p>
+          </div>
+        {% else %}
+          <div class="p-3 text-center text-muted">
+            <i class="bi bi-person-check fs-2 d-block mb-1"></i>
+            <h6 class="text-muted mb-1">No upcoming patients scheduled</h6>
+            <p class="small text-muted mb-0">Next consultations will appear here.</p>
+          </div>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- 5. "This week" Panel: Simple CSS Bars (No new libraries) -->
+    <div class="card shadow-sm border-0 mb-4 bg-white">
+      <div class="card-header bg-light py-3">
+        <h5 class="mb-0 fw-bold">
+          <i class="bi bi-bar-chart-line text-info me-2"></i>This week
+        </h5>
+        <small class="text-muted">Upcoming 7-day consultation schedule</small>
+      </div>
+      <div class="card-body p-3">
+        {% for day_item in week_schedule %}
+          <div class="mb-2">
+            <div class="d-flex justify-content-between small mb-1">
+              <span class="{% if day_item.is_today %}fw-bold text-primary{% else %}text-secondary{% endif %}">
+                {% if day_item.is_today %}
+                  Today ({{ day_item.date|date:"D" }})
+                {% else %}
+                  {{ day_item.date|date:"D, M d" }}
+                {% endif %}
+              </span>
+              <span class="badge {% if day_item.count > 0 %}bg-primary-subtle text-primary border border-primary{% else %}bg-light text-muted border{% endif %}">
+                {{ day_item.count }} appt{{ day_item.count|pluralize }}
+              </span>
+            </div>
+            <div class="progress" style="height: 10px;">
+              <div class="progress-bar {% if day_item.is_today %}bg-success{% else %}bg-primary{% endif %}"
+                   role="progressbar"
+                   style="width: {{ day_item.percentage }}%;"
+                   aria-valuenow="{{ day_item.count }}"
+                   aria-valuemin="0"
+                   aria-valuemax="100"></div>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <!-- 7. My Weekly Availability -->
+    <div class="card shadow-sm border-0 mb-4 bg-white">
+      <div class="card-header bg-light py-3 d-flex justify-content-between align-items-center">
+        <h5 class="mb-0 fw-bold">
+          <i class="bi bi-calendar-week text-secondary me-2"></i>My weekly availability
+        </h5>
+        <a href="{% url 'doctors:availability' %}" class="btn btn-outline-primary btn-sm">
+          <i class="bi bi-pencil-square me-1"></i>Edit
+        </a>
+      </div>
+      <div class="card-body p-3">
+        {% if availability_slots %}
+          <div class="d-flex flex-wrap gap-2 mb-2">
+            {% for slot in availability_slots %}
+              <span class="badge bg-light text-dark border p-2">
+                <i class="bi bi-clock me-1 text-primary"></i>
+                <strong>{{ slot.get_day_of_week_display }}:</strong>
+                {{ slot.start_time|time:"h:i A" }} – {{ slot.end_time|time:"h:i A" }}
+              </span>
+            {% endfor %}
+          </div>
+        {% else %}
+          <div class="p-3 text-center text-muted">
+            <i class="bi bi-calendar-x fs-3 d-block mb-1"></i>
+            <p class="small text-muted mb-2">No weekly availability configured yet.</p>
+            <a href="{% url 'doctors:availability' %}" class="btn btn-primary btn-sm">
+              Add Working Hours
+            </a>
+          </div>
+        {% endif %}
+      </div>
+    </div>
+
+    {# 9. Clinic Doctors Card (Head Doctor Only) #}
+    {% if doctor.is_head_doctor %}
+      <div class="card shadow-sm border-0 border-start border-4 border-warning mb-4 bg-white">
+        <div class="card-header bg-light py-3 d-flex justify-content-between align-items-center">
+          <div>
+            <h5 class="mb-0 fw-bold text-dark">
+              <i class="bi bi-hospital text-warning me-2"></i>Clinic doctors
+            </h5>
+            <small class="text-muted">Clinical staff administration</small>
+          </div>
+        </div>
+        <div class="card-body p-3">
+          {% if clinic_doctors %}
+            <ul class="list-group list-group-flush small mb-3">
+              {% for doc in clinic_doctors %}
+                <li class="list-group-item d-flex justify-content-between align-items-center px-0">
+                  <div>
+                    <span class="fw-bold text-dark">{{ doc.display_name }}</span>
+                    {% if doc.is_head_doctor %}
+                      <span class="badge bg-warning text-dark ms-1">Head</span>
+                    {% endif %}
+                    <span class="text-muted d-block small">{{ doc.specialization.name }}</span>
+                  </div>
+                  <div>
+                    {% if doc.user.is_active %}
+                      <span class="badge bg-success-subtle text-success border border-success">Active</span>
+                    {% else %}
+                      <span class="badge bg-secondary-subtle text-secondary border border-secondary">Inactive</span>
+                    {% endif %}
+                  </div>
+                </li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <p class="text-muted small mb-3">No other doctors registered.</p>
+          {% endif %}
+          <a href="{% url 'doctors:add_doctor' %}" class="btn btn-warning text-dark btn-sm w-100 fw-semibold">
+            <i class="bi bi-person-plus-fill me-1"></i>Add doctor
+          </a>
+        </div>
       </div>
     {% endif %}
+
   </div>
 </div>
 {% endblock %}
